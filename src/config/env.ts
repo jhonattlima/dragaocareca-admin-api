@@ -383,6 +383,9 @@ export const config = {
       process.env.PUBLIC_CONTACTS_DATA_FILE ??
       path.resolve(process.cwd(), "data", "public", "contacts.json"),
   },
+  guild: {
+    storageRoot: path.resolve(process.env.GUILD_STORAGE_ROOT ?? path.resolve(configuredMediaStorageRoot, "..", "generated", "guild")),
+  },
   media: {
     trailerVideoMaxBytes: parseTrailerVideoMaxBytes(process.env.EPISODE_TRAILER_VIDEO_MAX_BYTES),
     storageRoot: configuredMediaStorageRoot,
