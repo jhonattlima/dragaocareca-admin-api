@@ -1,3 +1,4 @@
+import { guildCommunityRouter } from './routes/guild-community.routes';
 import cors from "cors";
 import express from "express";
 import helmet from "helmet";
@@ -150,6 +151,7 @@ app.get("/docs.json", (_req, res) => {
 
 app.use("/v1/guild", guildRouter);
 app.use("/v1/guild", guildAuthRouter);
+app.use("/v1/guild", guildCommunityRouter);
 app.use("/v1/auth", authRouter);
 app.use("/v1/assets", assetsRouter);
 app.use("/v1/public/episodes", publicEpisodesRouter);
