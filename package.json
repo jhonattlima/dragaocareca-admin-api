@@ -44,7 +44,8 @@
     "migrate:guild": "tsx src/scripts/migrate-guild.ts",
     "verify:guild-foundation": "npm run build && node dist/scripts/verify-guild-foundation.js",
     "import:guild": "tsx src/scripts/import-guild.ts",
-    "verify:guild-import": "npm run build && node dist/scripts/verify-guild-import.js"
+    "verify:guild-import": "npm run build && node dist/scripts/verify-guild-import.js",
+    "verify:guild-auth": "npm run build && node dist/scripts/verify-guild-auth.js && node dist/scripts/verify-guild-auth-http.js"
   },
   "keywords": [],
   "author": "",

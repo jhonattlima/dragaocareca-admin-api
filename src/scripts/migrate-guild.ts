@@ -1,3 +1,4 @@
+import { migrateGuildAuth, guildAuthReady, GUILD_AUTH_VERSION } from "../database/migrations/guild-auth";
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -17,8 +18,8 @@ if (!valid) {
   const apply = args.includes("--apply");
   const db = new DatabaseSync(filename, { readOnly: !apply });
   try {
-    console.log(JSON.stringify(apply ? migrateGuildFoundation(db) : {
-      dryRun: true, state: getGuildSchemaState(db), version: GUILD_SCHEMA_VERSION,
+    console.log(JSON.stringify(apply ? { foundation: migrateGuildFoundation(db), auth: migrateGuildAuth(db) } : {
+      dryRun: true, auth: { ready: guildAuthReady(db), version: GUILD_AUTH_VERSION }, state: getGuildSchemaState(db), version: GUILD_SCHEMA_VERSION,
       checksum: guildSchemaChecksum, tables: guildTables,
     }, null, 2));
   } finally {

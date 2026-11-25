@@ -33,7 +33,7 @@ export function createGuildRouter(
     next();
   });
   // Admin authentication precedes readiness checks and all protected reads.
-  router.use("/admin", adminAuth);
+  router.use(["/admin/schema", "/admin/games/plays", "/admin/achievements/awards", "/admin/progression/ledger"], adminAuth);
   router.use((_req, res, next) => {
     try {
       const state = getGuildSchemaState(database());

@@ -384,6 +384,20 @@ export const config = {
       path.resolve(process.cwd(), "data", "public", "contacts.json"),
   },
   guild: {
+    allowedOrigins: (process.env.GUILD_ALLOWED_ORIGINS ?? "https://guilda-v2.76.13.229.58.nip.io").split(",").map(value => {
+      const url = new URL(value.trim());
+      if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new Error('GUILD_ALLOWED_ORIGINS must contain exact HTTP(S) origins');
+      return url.origin;
+    }),
+    sessionSeconds: boundedPositiveInteger(process.env.GUILD_SESSION_SECONDS, 400 * 24 * 60 * 60, "GUILD_SESSION_SECONDS", 400 * 24 * 60 * 60),
+    telegram: {
+      clientId: process.env.GUILD_TELEGRAM_CLIENT_ID ?? process.env.TELEGRAM_CLIENT_ID ?? "",
+      clientSecret: process.env.GUILD_TELEGRAM_CLIENT_SECRET ?? process.env.TELEGRAM_CLIENT_SECRET ?? "",
+    },
+    google: {
+      clientId: process.env.GUILD_GOOGLE_CLIENT_ID ?? "",
+      clientSecret: process.env.GUILD_GOOGLE_CLIENT_SECRET ?? "",
+    },
     storageRoot: path.resolve(process.env.GUILD_STORAGE_ROOT ?? path.resolve(configuredMediaStorageRoot, "..", "generated", "guild")),
   },
   media: {
