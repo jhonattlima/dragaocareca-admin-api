@@ -1,3 +1,4 @@
+import { guildAccountLinksReady } from "../database/migrations/guild-account-links";
 import {
   createHash,
   createPublicKey,
@@ -243,6 +244,7 @@ export async function finishGuildOidc(
   settings: GuildAuthSettings,
   input: { flowId: string; state: string; code: string; verifier: string },
   request: typeof fetch = fetch,
+  authorization?: string,
 ) {
   const flow = db
     .prepare("SELECT * FROM guild_oauth_flows WHERE id=?")
@@ -254,6 +256,28 @@ export async function finishGuildOidc(
     !same(String(flow.state_hash), guildDigest(input.state))
   )
     throw new GuildAuthError("invalid_login_flow", 400);
+  const linking = db
+    .prepare(
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='guild_oauth_links'",
+    )
+    .get()
+    ? db
+        .prepare(
+          "SELECT member_id,session_id FROM guild_oauth_links WHERE flow_id=?",
+        )
+        .get(input.flowId)
+    : undefined;
+  const verifyLink = () => {
+    if (!linking) return;
+    const current = authenticateGuildSession(db, authorization);
+    if (
+      current.id !== linking.member_id ||
+      current.sessionId !== linking.session_id ||
+      current.role === "pending"
+    )
+      throw new GuildAuthError("invalid_account_link", 403);
+  };
+  verifyLink();
   const challenge = createHash("sha256")
     .update(input.verifier)
     .digest("base64url");
@@ -329,6 +353,29 @@ export async function finishGuildOidc(
         "SELECT member_id FROM guild_identities WHERE provider=? AND subject=?",
       )
       .get(provider, claims.sub!)?.member_id;
+    if (linking) {
+      verifyLink();
+      if (memberId && memberId !== linking.member_id)
+        throw new GuildAuthError("identity_already_linked", 409);
+      const other = db
+        .prepare(
+          "SELECT subject FROM guild_identities WHERE member_id=? AND provider=?",
+        )
+        .get(linking.member_id, provider);
+      if (other && other.subject !== claims.sub)
+        throw new GuildAuthError("provider_already_linked", 409);
+      if (!memberId)
+        db.prepare(
+          "INSERT INTO guild_identities(id,member_id,provider,subject,verified_at) VALUES(?,?,?,?,?)",
+        ).run(
+          id(),
+          linking.member_id,
+          provider,
+          claims.sub!,
+          new Date().toISOString(),
+        );
+      memberId = linking.member_id;
+    }
     if (!memberId) {
       let candidates: string[] = [];
       if (provider === "telegram") {
@@ -498,4 +545,51 @@ export function ownGuildProfile(db: DatabaseSync, memberId: string) {
       ),
     avatar_url: publicFileUrl(member.avatar_file_id, member.avatar_url),
   };
+}
+
+/** An existing approved session plus provider proof is required to attach another identity. */
+export function startGuildAccountLink(
+  db: DatabaseSync,
+  settings: GuildAuthSettings,
+  principal: GuildPrincipal,
+  input: {
+    provider: GuildProvider;
+    redirectUri: string;
+    codeChallenge: string;
+  },
+) {
+  if (!guildAccountLinksReady(db))
+    throw new GuildAuthError("account_link_not_provisioned", 503);
+  if (principal.status !== "active" || principal.role === "pending")
+    throw new GuildAuthError("membership_pending", 403);
+  if (
+    db
+      .prepare(
+        "SELECT 1 FROM guild_identities WHERE member_id=? AND provider=?",
+      )
+      .get(principal.id, input.provider)
+  )
+    throw new GuildAuthError("provider_already_linked", 409);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if (
+      Number(
+        db
+          .prepare(
+            "SELECT count(*) n FROM guild_oauth_links l JOIN guild_oauth_flows f ON f.id=l.flow_id WHERE l.member_id=? AND f.claimed_at IS NULL AND f.expires_at>?",
+          )
+          .get(principal.id, new Date().toISOString())!.n,
+      ) >= 5
+    )
+      throw new GuildAuthError("login_rate_limited", 429);
+    const result = startGuildOidc(db, settings, input);
+    db.prepare(
+      "INSERT INTO guild_oauth_links(flow_id,member_id,session_id) VALUES(?,?,?)",
+    ).run(result.flowId, principal.id, principal.sessionId);
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }

@@ -1,4 +1,14 @@
 import {
+  migrateGuildTavern,
+  guildTavernReady,
+  GUILD_TAVERN_VERSION,
+} from "../database/migrations/guild-tavern";
+import {
+  migrateGuildAccountLinks,
+  guildAccountLinksReady,
+  GUILD_ACCOUNT_LINK_VERSION,
+} from "../database/migrations/guild-account-links";
+import {
   migrateGuildQuestArt,
   guildQuestArtReady,
   GUILD_QUEST_ART_VERSION,
@@ -58,9 +68,19 @@ if (!valid) {
               auth: migrateGuildAuth(db),
               uploads: migrateGuildUploads(db),
               questArt: migrateGuildQuestArt(db),
+              accountLinks: migrateGuildAccountLinks(db),
+              tavern: migrateGuildTavern(db),
             }
           : {
               dryRun: true,
+              tavern: {
+                ready: guildTavernReady(db),
+                version: GUILD_TAVERN_VERSION,
+              },
+              accountLinks: {
+                ready: guildAccountLinksReady(db),
+                version: GUILD_ACCOUNT_LINK_VERSION,
+              },
               questArt: {
                 ready: guildQuestArtReady(db),
                 version: GUILD_QUEST_ART_VERSION,

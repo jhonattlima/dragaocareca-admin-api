@@ -1,3 +1,4 @@
+import {guildTavernRouter} from './routes/guild-tavern.routes';
 import { guildEventRouter } from "./routes/guild-events.routes";
 import { guildManualQuestRouter } from "./routes/guild-manual-quests.routes";
 import { guildHealthRouter } from "./routes/guild-health.routes";
@@ -242,6 +243,7 @@ app.use("/v1/guild", guildGamesRouter);
 app.use("/v1/guild", guildHealthRouter);
 app.use("/v1/guild", guildManualQuestRouter);
 app.use("/v1/guild", guildEventRouter);
+app.use("/v1/guild", guildTavernRouter);
 app.use("/v1/auth", authRouter);
 app.use("/v1/assets", assetsRouter);
 app.use("/v1/public/episodes", publicEpisodesRouter);

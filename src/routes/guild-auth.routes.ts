@@ -8,6 +8,7 @@ import { guildAuthReady } from "../database/migrations/guild-auth";
 import {
   enabledGuildProviders,
   startGuildOidc,
+  startGuildAccountLink,
   finishGuildOidc,
   ownGuildProfile,
   GuildAuthError,
@@ -56,6 +57,26 @@ export function createGuildAuthRouter(
       sessionSeconds: settings.sessionSeconds,
     }),
   );
+  router.get("/me/auth/providers", guildMemberGuard(database), (_req, res) =>
+    res.json({
+      providers: database()
+        .prepare(
+          "SELECT provider,verified_at FROM guild_identities WHERE member_id=? ORDER BY provider",
+        )
+        .all(guildPrincipal(res.locals).id),
+      available: enabledGuildProviders(settings),
+    }),
+  );
+  router.post("/me/auth/oidc/start", guildMemberGuard(database), (req, res) =>
+    res.json(
+      startGuildAccountLink(
+        database(),
+        settings,
+        guildPrincipal(res.locals),
+        start.parse(req.body),
+      ),
+    ),
+  );
   router.post("/auth/oidc/start", (req, res) => {
     const key = req.ip ?? "unknown",
       now = Date.now(),
@@ -86,6 +107,7 @@ export function createGuildAuthRouter(
         settings,
         finish.parse(req.body),
         request,
+        req.headers.authorization,
       ),
     );
   });

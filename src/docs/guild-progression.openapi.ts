@@ -44,6 +44,11 @@ const resource = (name: string, schema: z.ZodType) => ({
   },
 });
 export const guildProgressionPaths = {
+  "/v1/guild/tavern/tickets": {
+    post: operation(
+      "Issue60second opaque single-use entry ticket for assigned approved member",
+    ),
+  },
   "/v1/guild/games/{key}": {
     parameters: [
       {

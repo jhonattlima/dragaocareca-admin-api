@@ -49,7 +49,8 @@
     "verify:guild-games": "npm run build && node dist/scripts/verify-guild-games.js",
     "verify:guild-health": "npm run build && node dist/scripts/verify-guild-health.js",
     "verify:guild-manual-quests": "npm run build && node dist/scripts/verify-guild-manual-quests.js",
-    "verify:guild-events": "npm run build && node dist/scripts/verify-guild-events.js"
+    "verify:guild-events": "npm run build && node dist/scripts/verify-guild-events.js",
+    "verify:guild-tavern": "npm run build && node dist/scripts/verify-guild-tavern.js"
   },
   "keywords": [],
   "author": "",

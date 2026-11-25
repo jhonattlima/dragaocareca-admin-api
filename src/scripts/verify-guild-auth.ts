@@ -1,3 +1,6 @@
+import { migrateGuildUploads } from "../database/migrations/guild-uploads";
+import { migrateGuildQuestArt } from "../database/migrations/guild-quest-art";
+import { migrateGuildAccountLinks } from "../database/migrations/guild-account-links";
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -11,6 +14,7 @@ import {
   authenticateGuildSession,
   finishGuildOidc,
   startGuildOidc,
+  startGuildAccountLink,
   issueGuildSession,
   guildDigest,
   GuildAuthError,
@@ -306,6 +310,126 @@ async function main() {
     );
   } finally {
     db.close();
+  }
+  for (const scenario of [
+    "success",
+    "different-session",
+    "revoked",
+    "already-owned",
+  ]) {
+    db = fixture();
+    try {
+      migrateGuildUploads(db);
+      migrateGuildQuestArt(db);
+      assert.equal(migrateGuildAccountLinks(db).applied, true);
+      assert.equal(migrateGuildAccountLinks(db).applied, false);
+      const original = issueGuildSession(db, member, settings),
+        authorization = "Bearer " + original.token,
+        principal = authenticateGuildSession(db, authorization),
+        verifier = randomBytes(32).toString("base64url");
+      const linked = startGuildAccountLink(db, settings, principal, {
+        provider: "google",
+        redirectUri: "https://guild.example/auth/callback",
+        codeChallenge: createHash("sha256")
+          .update(verifier)
+          .digest("base64url"),
+      });
+      const nonce = new URL(linked.authorizationUrl).searchParams.get("nonce")!;
+      const finish = {
+        flowId: linked.flowId,
+        state: linked.state,
+        code: "synthetic-code",
+        verifier,
+      };
+      let bearer = authorization;
+      if (scenario === "different-session")
+        bearer = "Bearer " + issueGuildSession(db, member, settings).token;
+      if (scenario === "revoked")
+        db.prepare("UPDATE guild_sessions SET revoked_at=? WHERE id=?").run(
+          new Date().toISOString(),
+          principal.sessionId,
+        );
+      if (scenario === "already-owned")
+        db.exec(
+          "INSERT INTO guild_members(id,display_name,slug,role,status) VALUES('other-link','Other','other-link','guilder','active'); INSERT INTO guild_identities(id,member_id,provider,subject,verified_at) VALUES('other-identity','other-link','google','google-fixture-link','2026-11-25T00:00:00Z');",
+        );
+      const invoke = () =>
+        finishGuildOidc(
+          db,
+          settings,
+          finish,
+          providerRequest(
+            nonce,
+            {
+              sub: "google-fixture-link",
+              email: "different-contact@example.invalid",
+            },
+            "google",
+          ),
+          bearer,
+        );
+      if (scenario === "success") {
+        const result = await invoke();
+        assert.equal(result.record.id, member);
+        assert.equal(
+          db.prepare("SELECT count(*) n FROM guild_members").get()!.n,
+          1,
+        );
+        assert.equal(
+          db
+            .prepare(
+              "SELECT member_id FROM guild_identities WHERE provider='google'",
+            )
+            .get()!.member_id,
+          member,
+        );
+        assert.throws(
+          () =>
+            startGuildAccountLink(db, settings, principal, {
+              provider: "google",
+              redirectUri: "https://guild.example/auth/callback",
+              codeChallenge: "a".repeat(43),
+            }),
+          /provider_already_linked/,
+        );
+        await assert.rejects(invoke, /invalid_login_flow/);
+        const login = flow(db, "google");
+        const returning = await finishGuildOidc(
+          db,
+          settings,
+          login.input,
+          providerRequest(
+            login.nonce,
+            {
+              sub: "google-fixture-link",
+              email: "different-contact@example.invalid",
+            },
+            "google",
+          ),
+        );
+        assert.equal(returning.record.id, member);
+      } else {
+        await assert.rejects(
+          invoke,
+          scenario === "revoked"
+            ? /member_session_expired/
+            : scenario === "already-owned"
+              ? /identity_already_linked/
+              : /invalid_account_link/,
+        );
+        assert.equal(
+          db
+            .prepare(
+              "SELECT count(*) n FROM guild_identities WHERE member_id=?",
+            )
+            .get(member)!.n,
+          0,
+        );
+      }
+      assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+    } finally {
+      db.close();
+    }
   }
   console.log(
     "Guild auth verified: additive migration, signed OIDC/PKCE/nonce, replay rejection, contact ambiguity, blocked/pending accounts, opaque revocable sessions and podcast-token rejection.",

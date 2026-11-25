@@ -53,6 +53,25 @@ const pagination = [
 ];
 export const guildCommunityContractPaths = {
   ...guildCommunityPaths,
+  "/v1/guild/me/auth/providers": {
+    get: operation(
+      "Own linked providers and configured alternatives; no provider subjects",
+    ),
+  },
+  "/v1/guild/me/auth/oidc/start": {
+    post: {
+      ...operation("Start session-bound explicit account linking"),
+      requestBody: request(
+        z
+          .object({
+            provider: z.enum(["google", "telegram"]),
+            redirectUri: z.url().max(2048),
+            codeChallenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+          })
+          .strict(),
+      ),
+    },
+  },
   "/v1/guild/me/profile": {
     patch: {
       ...operation(
