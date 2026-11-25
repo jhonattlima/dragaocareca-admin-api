@@ -1,4 +1,9 @@
 import {
+  migrateGuildQuestArt,
+  guildQuestArtReady,
+  GUILD_QUEST_ART_VERSION,
+} from "../database/migrations/guild-quest-art";
+import {
   migrateGuildUploads,
   guildUploadsReady,
   GUILD_UPLOAD_VERSION,
@@ -52,9 +57,14 @@ if (!valid) {
               foundation: migrateGuildFoundation(db),
               auth: migrateGuildAuth(db),
               uploads: migrateGuildUploads(db),
+              questArt: migrateGuildQuestArt(db),
             }
           : {
               dryRun: true,
+              questArt: {
+                ready: guildQuestArtReady(db),
+                version: GUILD_QUEST_ART_VERSION,
+              },
               uploads: {
                 ready: guildUploadsReady(db),
                 version: GUILD_UPLOAD_VERSION,

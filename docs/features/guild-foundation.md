@@ -6,7 +6,7 @@
 
 This API owns Guild persistence. Games (`src/guild/games.ts`), achievements (`src/guild/achievements.ts`) and progression (`src/guild/progression.ts`) are independent modules. Games expose definitions; future game commands emit validated results. Achievement rules consume such results without games importing badge definitions. XP has its own ledger `guild_xp_ledger`, with `source_domain`, `source_type`, event key and optional source ID/reversal reference. Shared XP does not mean a shared gameplay/achievement table.
 
-`guild_achievements.scope` distinguishes `guild` from `game`; `game_key` is mandatory only for game-scoped achievements. Grants track source domain/event key independently. Historical catalog entries default to Guild scope until the importer has an explicit reviewed classification; no inference by badge title. Game definitions are code-owned and not yet playable. No reward, grant, login or gameplay mutation is exposed in this foundation.
+`guild_achievements.scope` distinguishes `guild` from `game`; `game_key` is mandatory only for game-scoped achievements. Grants track source domain/event key independently. Historical catalog entries default to Guild scope until the importer has an explicit reviewed classification; no inference by badge title. Game definitions are code-owned. The foundation alone does not activate gameplay; the v0.9 domain services add authenticated commands separately.
 
 The schema uses the agreed shared SQLite, namespaced tables and references, without changing existing podcast tables or PRAGMAs at startup. The migration is explicit, not a server-start side effect. It preserves the intended source field inventory while replacing PocketBase auth fields with contacts, verified identities, sessions and fresh challenges. Import mapping, detailed transforms, source support totals and audit-format conversion remain importer work, not an implemented importer.
 
@@ -29,7 +29,7 @@ Base `/v1/guild`; OpenAPI is included in `/docs.json` and `/docs`.
 
 | GET suffix | Auth | Response |
 |---|---|---|
-| `/public/games` | Public | Game definitions; `playable:false`, `gameplayAvailable:false` |
+| `/public/games` | Public | Game definitions; Backend readiness and per-game source availability; Palavra/Desafio playable with member services, other source games remain forthcoming |
 | `/public/achievements` | Public | Active catalog with scope; no grants or member identity |
 | `/public/members` | Public | Active admin/guilder IDs, names, slugs and character names only |
 | `/public/films` | Public | Film catalog without storage paths or private metadata |

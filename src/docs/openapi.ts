@@ -1,3 +1,4 @@
+import {guildProgressionPaths} from './guild-progression.openapi';
 import { guildCommunityContractPaths } from './guild-community-contract.openapi';
 import { guildAuthPaths } from "./guild-auth.openapi";
 import swaggerJsdoc from "swagger-jsdoc";
@@ -649,6 +650,7 @@ export const swaggerSpec = swaggerJsdoc({
       ...guildOpenApiPaths,
       ...guildAuthPaths,
       ...guildCommunityContractPaths,
+      ...guildProgressionPaths,
       "/internal/promotions": {
         post: {
           tags: ["Internal Promotion"],

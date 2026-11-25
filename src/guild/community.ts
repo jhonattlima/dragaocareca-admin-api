@@ -90,10 +90,19 @@ export function auditGuild(
   action: string,
   type: string,
   id: string,
+  options: { domain?: string; details?: Record<string, unknown> } = {},
 ) {
   db.prepare(
-    "INSERT INTO guild_audit_log(id,actor_id,action,target_type,target_id,details,domain) VALUES(?,?,?,?,?,'{}','community')",
-  ).run(guildId(), actor.id, action, type, id);
+    "INSERT INTO guild_audit_log(id,actor_id,action,target_type,target_id,details,domain) VALUES(?,?,?,?,?,?,?)",
+  ).run(
+    guildId(),
+    actor.id,
+    action,
+    type,
+    id,
+    JSON.stringify(options.details ?? {}),
+    options.domain ?? "community",
+  );
 }
 export function patchOwnGuildProfile(
   db: DatabaseSync,

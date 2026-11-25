@@ -31,7 +31,7 @@ export function createGuildCommunityRouter(
   const router = Router();
   const upload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 1, parts: 3 },
+    limits: { fileSize: 8 * 1024 * 1024, files: 1, fields: 1, parts: 3 },
   }).single("file");
   router.use((_req, res, next) => {
     res.setHeader("Cache-Control", "no-store");

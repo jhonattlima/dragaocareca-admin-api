@@ -1,7 +1,11 @@
-import { guildBirthdayRouter } from './routes/guild-birthdays.routes';
-import { guildFilmRoomRouter } from './routes/guild-film-room.routes';
-import { guildCatalogRouter } from './routes/guild-catalog.routes';
-import { guildCommunityRouter } from './routes/guild-community.routes';
+import { guildEventRouter } from "./routes/guild-events.routes";
+import { guildManualQuestRouter } from "./routes/guild-manual-quests.routes";
+import { guildHealthRouter } from "./routes/guild-health.routes";
+import { guildGamesRouter } from "./routes/guild-games.routes";
+import { guildBirthdayRouter } from "./routes/guild-birthdays.routes";
+import { guildFilmRoomRouter } from "./routes/guild-film-room.routes";
+import { guildCatalogRouter } from "./routes/guild-catalog.routes";
+import { guildCommunityRouter } from "./routes/guild-community.routes";
 import cors from "cors";
 import express from "express";
 import helmet from "helmet";
@@ -14,7 +18,10 @@ import { authRouter } from "./routes/auth.routes";
 import { guildAuthRouter } from "./routes/guild-auth.routes";
 import { guildRouter } from "./routes/guild.routes";
 import { assetsRouter } from "./routes/assets.routes";
-import { episodesRouter, redactTrailerPreviewGrantFromUrl } from "./routes/episodes.routes";
+import {
+  episodesRouter,
+  redactTrailerPreviewGrantFromUrl,
+} from "./routes/episodes.routes";
 import { feedRouter } from "./routes/feed.routes";
 import { metricsRouter } from "./routes/metrics.routes";
 import { metaConnectionRouter } from "./routes/meta-connection.routes";
@@ -39,23 +46,39 @@ export const beginCandidateLifecycleStartup = (): void => {
   candidateCleanupState = "pending";
 };
 
-export const markCandidateRecoveryReady = (): void => { candidateRecoveryState = "ready"; };
-export const markCandidateRecoveryFailed = (): void => { candidateRecoveryState = "failed"; };
-export const markCandidateCleanupReady = (): void => { candidateCleanupState = "ready"; };
-export const markCandidateCleanupFailed = (): void => { candidateCleanupState = "failed"; };
+export const markCandidateRecoveryReady = (): void => {
+  candidateRecoveryState = "ready";
+};
+export const markCandidateRecoveryFailed = (): void => {
+  candidateRecoveryState = "failed";
+};
+export const markCandidateCleanupReady = (): void => {
+  candidateCleanupState = "ready";
+};
+export const markCandidateCleanupFailed = (): void => {
+  candidateCleanupState = "failed";
+};
 
 export const app = express();
 
 const isProviderMediaExposed = (episodeId: number): boolean => {
   if (!config.meta.providerMediaExposureEnabled) return false;
-  if (config.meta.providerMediaEpisodeId > 0 && episodeId === config.meta.providerMediaEpisodeId) return true;
+  if (
+    config.meta.providerMediaEpisodeId > 0 &&
+    episodeId === config.meta.providerMediaEpisodeId
+  )
+    return true;
 
   // Trailers are promotional assets and must be fetchable by Instagram and
   // Facebook immediately after an episode is saved, even when the full
   // episode is scheduled for a later release. The episode audio remains
   // protected by the normal feed/publication gates.
   const episode = episodeRepository.findByEpisodeId(episodeId);
-  return Boolean(episode && !episode.isDraft && fs.existsSync(getEpisodeMediaFinalPath(episodeId, "trailerVideo")));
+  return Boolean(
+    episode &&
+    !episode.isDraft &&
+    fs.existsSync(getEpisodeMediaFinalPath(episodeId, "trailerVideo")),
+  );
 };
 
 app.use(helmet());
@@ -68,24 +91,61 @@ morgan.token("redacted-url", (req) => {
   const request = req as typeof req & { originalUrl?: string };
   return redactTrailerPreviewGrantFromUrl(request.originalUrl ?? req.url ?? "");
 });
-app.use(morgan("[:date[iso]] :method :redacted-url :status :response-time ms - :res[content-length]"));
+app.use(
+  morgan(
+    "[:date[iso]] :method :redacted-url :status :response-time ms - :res[content-length]",
+  ),
+);
 app.use(express.json({ limit: "4mb" }));
 app.use("/media/episodes/:episodeId/trailer.mp4", (req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
-  if (req.method === "GET" && isProviderMediaExposed(Number(req.params.episodeId))) {
-    void getEpisodeProviderMedia(Number(req.params.episodeId)).then((media) => {
-      const range = req.get("range");
-      const match = range ? /^bytes=(\d*)-(\d*)$/.exec(range) : null;
-      let start = 0;
-      let end = media.byteCount - 1;
-      if (range && (!match || (!match[1] && !match[2]))) { res.status(416).setHeader("Content-Range", `bytes */${media.byteCount}`).end(); return; }
-      if (match?.[1]) start = Number(match[1]);
-      if (match?.[2]) end = Number(match[2]);
-      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= media.byteCount) { res.status(416).setHeader("Content-Range", `bytes */${media.byteCount}`).end(); return; }
-      end = Math.min(end, media.byteCount - 1);
-      res.status(range ? 206 : 200).set({ "Content-Type": media.mimeType, "Content-Length": String(end - start + 1), "Accept-Ranges": "bytes", ...(range ? { "Content-Range": `bytes ${start}-${end}/${media.byteCount}` } : {}) });
-      fs.createReadStream(media.filePath, { start, end }).on("error", () => res.destroy()).pipe(res);
-    }).catch(() => res.status(404).json({ message: "Media resource is unavailable." }));
+  if (
+    req.method === "GET" &&
+    isProviderMediaExposed(Number(req.params.episodeId))
+  ) {
+    void getEpisodeProviderMedia(Number(req.params.episodeId))
+      .then((media) => {
+        const range = req.get("range");
+        const match = range ? /^bytes=(\d*)-(\d*)$/.exec(range) : null;
+        let start = 0;
+        let end = media.byteCount - 1;
+        if (range && (!match || (!match[1] && !match[2]))) {
+          res
+            .status(416)
+            .setHeader("Content-Range", `bytes */${media.byteCount}`)
+            .end();
+          return;
+        }
+        if (match?.[1]) start = Number(match[1]);
+        if (match?.[2]) end = Number(match[2]);
+        if (
+          !Number.isSafeInteger(start) ||
+          !Number.isSafeInteger(end) ||
+          start > end ||
+          start >= media.byteCount
+        ) {
+          res
+            .status(416)
+            .setHeader("Content-Range", `bytes */${media.byteCount}`)
+            .end();
+          return;
+        }
+        end = Math.min(end, media.byteCount - 1);
+        res.status(range ? 206 : 200).set({
+          "Content-Type": media.mimeType,
+          "Content-Length": String(end - start + 1),
+          "Accept-Ranges": "bytes",
+          ...(range
+            ? { "Content-Range": `bytes ${start}-${end}/${media.byteCount}` }
+            : {}),
+        });
+        fs.createReadStream(media.filePath, { start, end })
+          .on("error", () => res.destroy())
+          .pipe(res);
+      })
+      .catch(() =>
+        res.status(404).json({ message: "Media resource is unavailable." }),
+      );
     return;
   }
   next();
@@ -96,7 +156,8 @@ app.use("/media/episodes/:episodeId/trailer.mp4", (_req, res) => {
 app.use(
   "/media",
   express.static(config.media.storageRoot, {
-    setHeaders: (res) => res.setHeader("Cross-Origin-Resource-Policy", "cross-origin"),
+    setHeaders: (res) =>
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin"),
   }),
 );
 app.use("/internal/promotion-media", internalPromotionMediaRouter);
@@ -106,14 +167,19 @@ app.use("/internal/publication", internalPublicationRouter);
 app.get("/health", async (_req, res, next) => {
   try {
     const missingTelegramConfig: string[] = [];
-    if (!config.telegram.botToken) missingTelegramConfig.push("TELEGRAM_BOT_TOKEN");
+    if (!config.telegram.botToken)
+      missingTelegramConfig.push("TELEGRAM_BOT_TOKEN");
     if (!config.telegram.chatId) missingTelegramConfig.push("TELEGRAM_CHAT_ID");
-    if (config.telegram.pollIntervalMs <= 0) missingTelegramConfig.push("TELEGRAM_POLL_INTERVAL_MS");
+    if (config.telegram.pollIntervalMs <= 0)
+      missingTelegramConfig.push("TELEGRAM_POLL_INTERVAL_MS");
     const botEnabled = missingTelegramConfig.length === 0;
     const now = new Date();
     const nextPendingEpisode = episodeRepository.findNextScheduled(now);
     const candidateWorkerEnabled = config.trailerCandidateRenderEnabled;
-    const candidateLifecycleReady = candidateWorkerEnabled && candidateRecoveryState === "ready" && candidateCleanupState === "ready";
+    const candidateLifecycleReady =
+      candidateWorkerEnabled &&
+      candidateRecoveryState === "ready" &&
+      candidateCleanupState === "ready";
 
     res.json({
       status: "ok",
@@ -121,8 +187,11 @@ app.get("/health", async (_req, res, next) => {
       bot: {
         enabled: botEnabled,
         running: botEnabled,
-        reason: botEnabled ? null : `Missing or disabled Telegram config: ${missingTelegramConfig.join(", ")}`,
-        pendingLaunchNotifications: episodeRepository.getPendingLaunchNotifications().length,
+        reason: botEnabled
+          ? null
+          : `Missing or disabled Telegram config: ${missingTelegramConfig.join(", ")}`,
+        pendingLaunchNotifications:
+          episodeRepository.getPendingLaunchNotifications().length,
         lastQueuedAt: null,
         nextPendingEpisode: nextPendingEpisode
           ? {
@@ -133,13 +202,20 @@ app.get("/health", async (_req, res, next) => {
           : null,
       },
       candidateLifecycle: {
-        workerStatus: !candidateWorkerEnabled ? "disabled" : candidateLifecycleReady ? "ready" : "enabled",
+        workerStatus: !candidateWorkerEnabled
+          ? "disabled"
+          : candidateLifecycleReady
+            ? "ready"
+            : "enabled",
         ready: candidateLifecycleReady,
         recovery: candidateRecoveryState,
         cleanup: candidateCleanupState,
         recoverableJobs: trailerCandidateRepository.listPending(1000).length,
         pendingCleanup: trailerCandidateRepository.listFileCleanup(1000).length,
-        retentionPolicy: config.trailerCandidateRetentionDays === null ? "not_configured" : "configured",
+        retentionPolicy:
+          config.trailerCandidateRetentionDays === null
+            ? "not_configured"
+            : "configured",
       },
     });
   } catch (error) {
@@ -147,7 +223,11 @@ app.get("/health", async (_req, res, next) => {
   }
 });
 
-app.use("/docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec, { explorer: true }));
+app.use(
+  "/docs",
+  swaggerUi.serve,
+  swaggerUi.setup(swaggerSpec, { explorer: true }),
+);
 app.get("/docs.json", (_req, res) => {
   res.json(swaggerSpec);
 });
@@ -158,6 +238,10 @@ app.use("/v1/guild", guildCommunityRouter);
 app.use("/v1/guild", guildCatalogRouter);
 app.use("/v1/guild", guildFilmRoomRouter);
 app.use("/v1/guild", guildBirthdayRouter);
+app.use("/v1/guild", guildGamesRouter);
+app.use("/v1/guild", guildHealthRouter);
+app.use("/v1/guild", guildManualQuestRouter);
+app.use("/v1/guild", guildEventRouter);
 app.use("/v1/auth", authRouter);
 app.use("/v1/assets", assetsRouter);
 app.use("/v1/public/episodes", publicEpisodesRouter);
@@ -168,18 +252,28 @@ app.use("/v1/feed", feedRouter);
 app.use("/v1/metrics", metricsRouter);
 app.use("/v1/meta-connection", metaConnectionRouter);
 
-app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  if (error instanceof ZodError) {
-    res.status(400).json({ message: "Validation failed", issues: error.issues });
-    return;
-  }
+app.use(
+  (
+    error: unknown,
+    _req: express.Request,
+    res: express.Response,
+    _next: express.NextFunction,
+  ) => {
+    if (error instanceof ZodError) {
+      res
+        .status(400)
+        .json({ message: "Validation failed", issues: error.issues });
+      return;
+    }
 
-  if (error instanceof Error) {
-    const authConfigError =
-      error.message.includes("GOOGLE_CLIENT_ID") || error.message.includes("JWT_SECRET");
-    res.status(authConfigError ? 500 : 400).json({ message: error.message });
-    return;
-  }
+    if (error instanceof Error) {
+      const authConfigError =
+        error.message.includes("GOOGLE_CLIENT_ID") ||
+        error.message.includes("JWT_SECRET");
+      res.status(authConfigError ? 500 : 400).json({ message: error.message });
+      return;
+    }
 
-  res.status(500).json({ message: "Unexpected error" });
-});
+    res.status(500).json({ message: "Unexpected error" });
+  },
+);

@@ -1,3 +1,4 @@
+import { reconcileGuildJourney, creditGuildXp } from "./progression";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { GuildAuthError, type GuildPrincipal } from "./auth";
@@ -11,24 +12,6 @@ const reviewInput = z
     comment: z.string().max(2000).default(""),
   })
   .strict();
-function grantFilmJourney(
-  db: DatabaseSync,
-  memberId: string,
-  eventKey: string,
-) {
-  const day = new Date(Date.now() - 10800000).toISOString().slice(0, 10);
-  for (const feat of ["questfirst00001", "filmcritic00001"]) {
-    if (
-      !db
-        .prepare("SELECT 1 FROM guild_achievements WHERE id=? AND active=1")
-        .get(feat)
-    )
-      continue;
-    db.prepare(
-      "INSERT INTO guild_member_achievements(id,member_id,achievement_id,awarded_at,notes,source_domain,source_event_key) VALUES(?,?,?,?,'Concedido automaticamente a partir do histórico da Guilda.','community',?) ON CONFLICT(member_id,achievement_id) DO NOTHING",
-    ).run(guildId(), memberId, feat, day, eventKey);
-  }
-}
 export function saveFilmReview(
   db: DatabaseSync,
   principal: GuildPrincipal,
@@ -79,17 +62,19 @@ export function saveFilmReview(
       );
       // Keep the exact imported event key so recreating an old vote cannot pay twice.
       const eventKey = "filmao@" + values.film_id;
-      const award = db
-        .prepare(
-          "INSERT INTO guild_xp_ledger(id,member_id,event_key,delta_xp,score,total,film_reward,source_domain,source_type,source_id) VALUES(?,?,?,10,1,1,1,'community','film-review',?) ON CONFLICT(member_id,event_key) DO NOTHING",
-        )
-        .run(guildId(), principal.id, eventKey, target);
-      if (award.changes)
-        db.prepare(
-          "UPDATE guild_members SET xp=xp+10,xp_updated_at=? WHERE id=?",
-        ).run(new Date().toISOString(), principal.id);
-      grantFilmJourney(db, principal.id, eventKey);
+      creditGuildXp(db, {
+        memberId: principal.id,
+        eventKey,
+        xp: 10,
+        score: 1,
+        total: 1,
+        domain: "community",
+        type: "film-review",
+        sourceId: target,
+        filmReward: true,
+      });
     }
+    reconcileGuildJourney(db, principal.id);
     auditGuild(
       db,
       principal,

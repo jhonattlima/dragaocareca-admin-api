@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -116,6 +117,17 @@ async function main() {
     app.use(
       "/v1/guild",
       createGuildBirthdayRouter(() => db),
+    );
+    const { createGuildGamesRouter } =
+      await import("../routes/guild-games.routes.js");
+    app.use(
+      "/v1/guild",
+      createGuildGamesRouter(
+        () => db,
+        () => {
+          throw new Error("Unexpected corpus request");
+        },
+      ),
     );
     app.use(
       (
@@ -815,6 +827,44 @@ async function main() {
     assert.equal(
       db.prepare("SELECT count(*) n FROM guild_top5_entries").get()!.n,
       0,
+    );
+    assert.equal((await get("/games/desafio", podcast)).status, 401);
+    assert.equal((await get("/games/desafio", tokens.pending)).status, 403);
+    assert.equal((await get("/games/trivia", tokens.owner)).status, 403);
+    const started = (await (
+      await get("/games/desafio", tokens.owner)
+    ).json()) as { day: string; version: number };
+    const command = {
+        day: started.day,
+        expectedVersion: started.version,
+        requestId: randomUUID(),
+        move: { approach: "mental", ability: null },
+      },
+      otherCommand = { ...command, requestId: randomUUID() };
+    const moves = await Promise.all([
+      json("/games/desafio", command, tokens.owner, "POST"),
+      json("/games/desafio", otherCommand, tokens.owner, "POST"),
+    ]);
+    assert.deepEqual(moves.map((r) => r.status).sort(), [200, 409]);
+    const winner = moves.findIndex((r) => r.status === 200),
+      firstMove = await moves[winner]!.json(),
+      winningCommand = winner === 0 ? command : otherCommand,
+      repeated = await (
+        await json("/games/desafio", winningCommand, tokens.owner, "POST")
+      ).json();
+    assert.deepEqual(repeated, firstMove);
+    assert.equal(
+      db
+        .prepare(
+          "SELECT count(*) n FROM guild_xp_ledger WHERE member_id='owner' AND event_key=?",
+        )
+        .get("desafio@" + started.day)!.n,
+      1,
+    );
+    assert.equal(
+      fs.existsSync(path.join(directory, "unused.sqlite")),
+      false,
+      "inactive games must not open an unrelated database",
     );
     assert.equal((await get("/auth/logout", tokens.owner, "POST")).status, 204);
     assert.equal((await get("/me", tokens.owner)).status, 401);

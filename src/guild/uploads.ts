@@ -1,3 +1,4 @@
+import { guildQuestArtReady } from "../database/migrations/guild-quest-art";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -13,6 +14,7 @@ export const uploadPurposes = [
   "fruit",
   "blood",
   "manual",
+  "quest",
 ] as const;
 export type GuildUploadPurpose = (typeof uploadPurposes)[number];
 export function imageMime(bytes: Buffer) {
@@ -50,6 +52,8 @@ export function requireGuildUpload(
   memberId: string,
   purpose: GuildUploadPurpose,
 ) {
+  if (purpose === "quest" && !guildQuestArtReady(db))
+    throw new GuildAuthError("guild_quest_art_not_provisioned", 503);
   if (!guildUploadsReady(db))
     throw new GuildAuthError("guild_uploads_not_provisioned", 503);
   const row = db
@@ -73,16 +77,24 @@ export function storeGuildUpload(
   originalName: string,
   declaredMime: string,
 ) {
+  if (purpose === "quest" && !guildQuestArtReady(db))
+    throw new GuildAuthError("guild_quest_art_not_provisioned", 503);
   if (!guildUploadsReady(db))
     throw new GuildAuthError("guild_uploads_not_provisioned", 503);
-  if (bytes.length > 2 * 1024 * 1024 || !bytes.length)
+  const maximum = ["fruit", "blood", "manual"].includes(purpose)
+    ? 8 * 1024 * 1024
+    : 2 * 1024 * 1024;
+  if (bytes.length > maximum || !bytes.length)
     throw new GuildAuthError("invalid_image_size", 400);
   const mime = imageMime(bytes);
   if (mime !== declaredMime)
     throw new GuildAuthError("image_type_mismatch", 400);
   if (principal.role === "pending" && purpose !== "avatar")
     throw new GuildAuthError("membership_pending", 403);
-  if (["achievement", "film"].includes(purpose) && principal.role !== "admin")
+  if (
+    ["achievement", "film", "quest"].includes(purpose) &&
+    principal.role !== "admin"
+  )
     throw new GuildAuthError("guild_admin_required", 403);
   const resolved = path.resolve(root);
   fs.mkdirSync(resolved, { recursive: true, mode: 0o700 });
