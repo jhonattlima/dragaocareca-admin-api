@@ -92,7 +92,7 @@ export const guildCommunityPaths = {
   "/v1/guild/top5": {
     get: {
       tags: ["Guild community"],
-      summary: "Public Top5 lists from active approved members",
+      summary: "Public historical Top5 lists; creation requires approved membership",
       security: [],
       responses: { "200": success, ...errors },
     },

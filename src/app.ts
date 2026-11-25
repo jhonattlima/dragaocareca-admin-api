@@ -1,3 +1,6 @@
+import { guildBirthdayRouter } from './routes/guild-birthdays.routes';
+import { guildFilmRoomRouter } from './routes/guild-film-room.routes';
+import { guildCatalogRouter } from './routes/guild-catalog.routes';
 import { guildCommunityRouter } from './routes/guild-community.routes';
 import cors from "cors";
 import express from "express";
@@ -152,6 +155,9 @@ app.get("/docs.json", (_req, res) => {
 app.use("/v1/guild", guildRouter);
 app.use("/v1/guild", guildAuthRouter);
 app.use("/v1/guild", guildCommunityRouter);
+app.use("/v1/guild", guildCatalogRouter);
+app.use("/v1/guild", guildFilmRoomRouter);
+app.use("/v1/guild", guildBirthdayRouter);
 app.use("/v1/auth", authRouter);
 app.use("/v1/assets", assetsRouter);
 app.use("/v1/public/episodes", publicEpisodesRouter);

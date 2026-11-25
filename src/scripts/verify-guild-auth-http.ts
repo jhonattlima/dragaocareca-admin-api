@@ -99,6 +99,24 @@ async function main() {
       "/v1/guild",
       createGuildCommunityRouter(() => db),
     );
+    const { createGuildCatalogRouter } =
+      await import("../routes/guild-catalog.routes.js");
+    app.use(
+      "/v1/guild",
+      createGuildCatalogRouter(() => db),
+    );
+    const { createGuildFilmRoomRouter } =
+      await import("../routes/guild-film-room.routes.js");
+    app.use(
+      "/v1/guild",
+      createGuildFilmRoomRouter(() => db),
+    );
+    const { createGuildBirthdayRouter } =
+      await import("../routes/guild-birthdays.routes.js");
+    app.use(
+      "/v1/guild",
+      createGuildBirthdayRouter(() => db),
+    );
     app.use(
       (
         error: unknown,
@@ -331,6 +349,120 @@ async function main() {
     db.exec(
       "INSERT INTO guild_films(id,slug,title,year) VALUES('film-one','film-one','Fixture film',2026)",
     );
+    const featInput = {
+      name: "Fixture feat",
+      description: "Fixture achievement",
+      rarity: "Comum",
+      active: true,
+    };
+    assert.equal(
+      (await json("/admin/achievements", featInput, tokens.owner, "POST"))
+        .status,
+      403,
+    );
+    assert.equal(
+      (
+        await json(
+          "/admin/achievements",
+          { ...featInput, scope: "game" },
+          tokens.admin,
+          "POST",
+        )
+      ).status,
+      400,
+    );
+    const featResponse = await json(
+      "/admin/achievements",
+      featInput,
+      tokens.admin,
+      "POST",
+    );
+    assert.equal(featResponse.status, 201, await featResponse.clone().text());
+    const feat = (await featResponse.json()) as { id: string };
+    const awardInput = {
+      member_id: "owner",
+      achievement_id: feat.id,
+      awarded_at: "2026-11-25",
+      awarded_by: "admin",
+      notes: "Fixture award",
+    };
+    assert.equal(
+      (
+        await json(
+          "/admin/member-achievements",
+          awardInput,
+          tokens.owner,
+          "POST",
+        )
+      ).status,
+      403,
+    );
+    assert.equal(
+      (
+        await json(
+          "/admin/member-achievements",
+          { ...awardInput, awarded_by: "owner" },
+          tokens.admin,
+          "POST",
+        )
+      ).status,
+      403,
+    );
+    assert.equal(
+      (
+        await json(
+          "/admin/member-achievements",
+          awardInput,
+          tokens.admin,
+          "POST",
+        )
+      ).status,
+      201,
+    );
+    assert.equal(
+      (
+        await json(
+          "/admin/member-achievements",
+          awardInput,
+          tokens.admin,
+          "POST",
+        )
+      ).status,
+      409,
+    );
+    const awards = (await (
+      await get("/member-achievements?member_id=owner")
+    ).json()) as { items: unknown[] };
+    assert.equal(awards.items.length, 1);
+    const filmInput = {
+      title: "New catalog film",
+      slug: "new-catalog-film",
+      year: 2026,
+      synopsis: "Fixture",
+      runtime: 90,
+      tmdb_id: 0,
+    };
+    assert.equal(
+      (await json("/films", filmInput, tokens.owner, "POST")).status,
+      403,
+    );
+    const filmResponse = await json("/films", filmInput, tokens.admin, "POST");
+    assert.equal(filmResponse.status, 201, await filmResponse.clone().text());
+    const catalogFilm = (await filmResponse.json()) as { id: string };
+    const sessionInput = {
+      film_id: catalogFilm.id,
+      selected_by: "owner",
+      pitch: "Fixture pitch",
+      status: "proximo",
+    };
+    assert.equal(
+      (await json("/film-sessions", sessionInput, tokens.admin, "POST")).status,
+      201,
+    );
+    assert.equal(
+      (await json("/film-sessions", sessionInput, tokens.admin, "POST")).status,
+      409,
+    );
     const vote = {
       member_id: "owner",
       film_id: "film-one",
@@ -399,6 +531,199 @@ async function main() {
         )
         .get()!.n,
       1,
+    );
+    assert.equal((await get("/film-club")).status, 401);
+    assert.equal(
+      (await get("/film-club/film-one", tokens.pending)).status,
+      200,
+    );
+    assert.equal(
+      (
+        await json(
+          "/film-club/film-one",
+          { action: "say", body: "Not approved", phase: "antes" },
+          tokens.pending,
+          "POST",
+        )
+      ).status,
+      403,
+    );
+    const said = await json(
+      "/film-club/film-one",
+      { action: "say", body: "Fixture scene", phase: "durante", moment: 12 },
+      tokens.owner,
+      "POST",
+    );
+    assert.equal(said.status, 200, await said.clone().text());
+    const room = (await said.json()) as {
+      version: string;
+      messages: { id: string }[];
+      me: { minute: number };
+    };
+    assert.equal(room.me.minute, 12);
+    assert.equal(room.messages.length, 1);
+    const original = room.messages[0]!.id;
+    const same = (await (
+      await get("/film-club/film-one?v=" + room.version, tokens.owner)
+    ).json()) as { same: boolean };
+    assert.equal(same.same, true);
+    assert.equal(
+      (
+        await json(
+          "/film-club/film-one",
+          { action: "say", body: "Too fast" },
+          tokens.owner,
+          "POST",
+        )
+      ).status,
+      429,
+    );
+    assert.equal(
+      (
+        await json(
+          "/film-club/film-one",
+          { action: "remove", id: original },
+          tokens.other,
+          "POST",
+        )
+      ).status,
+      403,
+    );
+    const replied = await json(
+      "/film-club/film-one",
+      {
+        action: "say",
+        body: "Fixture reply",
+        phase: "antes",
+        reply_to: original,
+      },
+      tokens.other,
+      "POST",
+    );
+    assert.equal(replied.status, 200);
+    assert.equal(
+      db
+        .prepare(
+          "SELECT phase FROM guild_film_discussions WHERE member_id='other'",
+        )
+        .get()!.phase,
+      "durante",
+    );
+    assert.equal(
+      (
+        await json(
+          "/film-club/film-one",
+          { action: "react", id: original, emoji: "🐉" },
+          tokens.other,
+          "POST",
+        )
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await json(
+          "/film-club/film-one",
+          { action: "remove", id: original },
+          tokens.owner,
+          "POST",
+        )
+      ).status,
+      200,
+    );
+    const moderated = (await (
+      await get("/film-club/film-one", tokens.other)
+    ).json()) as { messages: { id: string; removed: boolean; body: string }[] };
+    const placeholder = moderated.messages.find(
+      (message) => message.id === original,
+    );
+    assert.equal(placeholder?.removed, true);
+    assert.equal(placeholder?.body, "");
+    const { birthdayClock, validBirthday } =
+      await import("../guild/birthdays.js");
+    assert.equal(validBirthday("02-29"), true);
+    assert.equal(validBirthday("02-30"), false);
+    assert.equal(
+      birthdayClock(new Date("2026-11-25T02:59:59Z")).day,
+      "2026-11-24",
+    );
+    assert.equal(
+      (
+        await json(
+          "/birthdays/date",
+          { md: "02-30", hidden: false },
+          tokens.owner,
+          "POST",
+        )
+      ).status,
+      400,
+    );
+    assert.equal(
+      (
+        await json(
+          "/birthdays/date",
+          { md: birthdayClock().md, hidden: false },
+          tokens.owner,
+          "POST",
+        )
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await json(
+          "/birthdays/wish",
+          { recipient: "owner", body: "Happy fixture birthday" },
+          tokens.other,
+          "POST",
+        )
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await json(
+          "/birthdays/wish",
+          { recipient: "owner", body: "Updated fixture birthday" },
+          tokens.other,
+          "POST",
+        )
+      ).status,
+      200,
+    );
+    assert.equal(
+      db
+        .prepare(
+          "SELECT count(*) n FROM guild_birthday_wishes WHERE recipient='owner' AND author='other'",
+        )
+        .get()!.n,
+      1,
+    );
+    assert.equal(
+      (
+        await json(
+          "/birthdays/date",
+          { md: birthdayClock().md, hidden: true },
+          tokens.owner,
+          "POST",
+        )
+      ).status,
+      200,
+    );
+    const hidden = (await (
+      await get("/birthdays/wishes?recipient=owner", tokens.other)
+    ).json()) as { items: unknown[] };
+    assert.equal(hidden.items.length, 0);
+    assert.equal(
+      (
+        await json(
+          "/birthdays/wish",
+          { recipient: "owner", body: "Hidden wall" },
+          tokens.other,
+          "POST",
+        )
+      ).status,
+      400,
     );
     const games = Array.from({ length: 5 }, (_, index) => ({
       id: String(index),

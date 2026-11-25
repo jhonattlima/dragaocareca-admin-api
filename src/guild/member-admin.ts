@@ -4,7 +4,7 @@ import { GuildAuthError, ownGuildProfile, type GuildPrincipal } from "./auth";
 import { auditGuild } from "./community";
 import { guildId, mutateGuild } from "./transactions";
 
-const memberInput = z
+export const memberInput = z
   .object({
     display_name: z.string().trim().min(1).max(80),
     slug: z.string().regex(/^[a-z0-9][a-z0-9-]{1,99}$/),
@@ -148,7 +148,7 @@ export function saveAdminMember(
     return ownGuildProfile(db, target);
   });
 }
-const supportInput = z
+export const supportInput = z
   .object({
     member_id: z.string().min(1).max(128),
     start_date: z.iso.date(),

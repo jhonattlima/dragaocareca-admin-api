@@ -201,19 +201,26 @@ export function createGuildCommunityRouter(
       const principal = guildPrincipal(res.locals);
       const query = z
         .object({
-          member_id: z.string().max(128).default(principal.id),
+          member_id: z.string().max(128).optional(),
           limit: z.coerce.number().int().min(1).max(100).default(100),
           offset: z.coerce.number().int().min(0).max(10000).default(0),
         })
         .parse(req.query);
+      if (principal.role !== "admin" && !query.member_id)
+        query.member_id = principal.id;
       if (query.member_id !== principal.id && principal.role !== "admin")
         throw new GuildAuthError("private_history", 403);
       res.json({
         items: database()
           .prepare(
-            "SELECT * FROM guild_support_periods WHERE member_id=? ORDER BY start_date,id LIMIT ? OFFSET ?",
+            "SELECT * FROM guild_support_periods WHERE (? IS NULL OR member_id=?) ORDER BY start_date,id LIMIT ? OFFSET ?",
           )
-          .all(query.member_id, query.limit, query.offset),
+          .all(
+            query.member_id ?? null,
+            query.member_id ?? null,
+            query.limit,
+            query.offset,
+          ),
         limit: query.limit,
         offset: query.offset,
       });
@@ -338,20 +345,23 @@ export function createGuildCommunityRouter(
         query = z
           .object({
             film_id: z.string().max(128).optional(),
-            member_id: z.string().max(128).default(principal.id),
+            member_id: z.string().max(128).optional(),
             limit: z.coerce.number().int().min(1).max(100).default(100),
             offset: z.coerce.number().int().min(0).max(10000).default(0),
           })
           .parse(req.query);
+      if (principal.role !== "admin" && !query.member_id)
+        query.member_id = principal.id;
       if (query.member_id !== principal.id && principal.role !== "admin")
         throw new GuildAuthError("private_history", 403);
       res.json({
         items: database()
           .prepare(
-            "SELECT * FROM guild_film_reviews WHERE member_id=? AND (? IS NULL OR film_id=?) ORDER BY updated_at DESC,id LIMIT ? OFFSET ?",
+            "SELECT * FROM guild_film_reviews WHERE (? IS NULL OR member_id=?) AND (? IS NULL OR film_id=?) ORDER BY updated_at DESC,id LIMIT ? OFFSET ?",
           )
           .all(
-            query.member_id,
+            query.member_id ?? null,
+            query.member_id ?? null,
             query.film_id ?? null,
             query.film_id ?? null,
             query.limit,
@@ -437,8 +447,7 @@ export function createGuildCommunityRouter(
       })
       .parse(req.query);
     const db = database();
-    const where =
-      "FROM guild_top5_entries e JOIN guild_members m ON m.id=e.member_id WHERE m.status='active' AND m.role<>'pending'";
+    const where = "FROM guild_top5_entries e";
     const items = db
       .prepare(
         "SELECT e.* " +

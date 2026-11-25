@@ -233,7 +233,7 @@ export function top5Dto(
 export function getGuildTop5(db: DatabaseSync, key: string) {
   const row = db
     .prepare(
-      "SELECT e.* FROM guild_top5_entries e JOIN guild_members m ON m.id=e.member_id WHERE (e.id=? OR e.legacy_id=?) AND m.status='active' AND m.role<>'pending' ORDER BY e.id LIMIT 1",
+      "SELECT e.* FROM guild_top5_entries e WHERE e.id=? OR e.legacy_id=? ORDER BY e.id LIMIT 1",
     )
     .get(key, key);
   if (!row) throw new GuildAuthError("entry_not_found", 404);
@@ -303,6 +303,8 @@ export function removeGuildTop5(
 
 const memberFields = [
   "id",
+  "created_at",
+  "status",
   "display_name",
   "slug",
   "character_name",
