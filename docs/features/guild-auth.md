@@ -9,3 +9,13 @@ Configuration stays server-side: `GUILD_ALLOWED_ORIGINS` (comma-separated exact 
 The V2 server alone holds the HttpOnly/SameSite=Lax secure host-only cookie; callback PKCE cookies are separate and one-use. API `/me` returns only the authenticated member's private profile. Private proof images require owner, authorized shared-health membership, or Guild administrator; pending/blocked users cannot access private proofs. Public file ingress still rejects private IDs. Files stay outside public media storage.
 
 Verification: `npm run verify:guild-auth` exercises signed fake providers, token/PKCE/state/nonce/replay rejection, identity ambiguity, pending/blocked states, session expiry/logout and HTTP cross-auth/file boundaries. No real providers or production data are touched. Real Telegram login remains an explicit operational acceptance gate after owner URL registration. This authentication slice does not yet enable missing community/game APIs and is not independently deployed.
+
+## Google/Telegram addresses — owner configuration 2026-11-25
+
+Owner created a separate Google Web client for Guild login and registered both redirects:
+- Preview: `https://guilda-v2.76.13.229.58.nip.io/auth/callback`
+- Definitive: `https://guilda.dragaocareca.com/auth/callback`
+
+Use GUILD_GOOGLE_CLIENT_ID/SECRET only server-side, distinct from existing podcast admin/YouTube credentials. Both origins belong in GUILD_ALLOWED_ORIGINS; origins have no callback path. Google callbacks use `/auth/callback`; Telegram callbacks use `/auth/telegram/callback`. Definitive DNS/TLS/service routing and real provider round-trip remain rollout work, not proved by registration. No main-domain cutover implied. BotFather Telegram registration was deferred earlier; Google confirmation alone does not prove Telegram configuration.
+
+Credentials were confirmed populated in the owner's ignored local API `.env.dev`, without printing/copying values into Git. Preview deployment must transfer selected Guild variables privately and preserve live production environment; never replace production wholesale with dev. A Google/Telegram second identity can currently resolve a unique verified matching contact; explicit authenticated cross-contact account-linking still needs implementation and verification before advertising arbitrary dual-provider fallback for every migrated member.
