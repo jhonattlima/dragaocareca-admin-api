@@ -17,6 +17,7 @@ import {
 } from "../guild/auth";
 import {
   issueTavernTicket,
+  cuddleGuildBebeholder,
   redeemTavernTicket,
   verifyTavernIngress,
   tavernDiscovery,
@@ -47,6 +48,12 @@ async function main() {
     const session = issueGuildSession(db, "member", settings),
       p = authenticateGuildSession(db, "Bearer " + session.token),
       ticket = issueTavernTicket(db, p, now);
+    assert.equal(cuddleGuildBebeholder(db, p, now).xp, 1);
+    assert.equal(cuddleGuildBebeholder(db, p, now).xp, 0);
+    assert.equal(
+      db.prepare("SELECT xp FROM guild_members WHERE id='member'").get()!.xp,
+      1,
+    );
     assert.notEqual(
       db.prepare("SELECT token_hash FROM guild_tavern_tickets").get()!
         .token_hash,

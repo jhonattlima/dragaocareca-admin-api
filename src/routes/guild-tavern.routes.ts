@@ -5,6 +5,7 @@ import { GuildAuthError } from "../guild/auth";
 import { guildMemberGuard, guildPrincipal } from "../guild/auth-middleware";
 import {
   issueTavernTicket,
+  cuddleGuildBebeholder,
   redeemTavernTicket,
   tavernDiscovery,
   verifyTavernIngress,
@@ -18,6 +19,9 @@ export function createGuildTavernRouter(
     res.setHeader("Cache-Control", "private, no-store");
     next();
   });
+  router.post("/tavern/bebeholder", guildMemberGuard(database), (_req, res) =>
+    res.json(cuddleGuildBebeholder(database(), guildPrincipal(res.locals))),
+  );
   router.post("/tavern/tickets", guildMemberGuard(database), (_req, res) => {
     if (secret.length < 32)
       throw new GuildAuthError("tavern_not_configured", 503);

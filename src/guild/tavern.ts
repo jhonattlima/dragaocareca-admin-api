@@ -1,3 +1,5 @@
+import { birthdayClock } from "./birthdays";
+import { creditGuildXp, reconcileGuildJourney } from "./progression";
 import {
   createHmac,
   createHash,
@@ -106,7 +108,14 @@ export function redeemTavernTicket(
       traveler: {
         id: String(p.id),
         characterId: String(p.tavern_character),
-        canPreview: p.role === "admin" && (Boolean(p.tavern_master) || String(p.id)===(process.env.GUILD_TAVERN_MASTER_ID??process.env.TAVERNA_MASTER_ID)?.trim()),
+        canPreview:
+          p.role === "admin" &&
+          (Boolean(p.tavern_master) ||
+            String(p.id) ===
+              (
+                process.env.GUILD_TAVERN_MASTER_ID ??
+                process.env.TAVERNA_MASTER_ID
+              )?.trim()),
         name: String(p.character_name || p.display_name).slice(0, 60),
         species: String(p.species || "").slice(0, 40),
         className: String(p.class_name || "").slice(0, 40),
@@ -185,5 +194,31 @@ export function verifyTavernIngress(
       .run(headers.nonce!, new Date(now + 120000).toISOString());
     if (!inserted.changes)
       throw new GuildAuthError("tavern_request_replayed", 409);
+  });
+}
+
+/** Source behavior: unlimited cuddles, with only the first Brasília-day cuddle paying one XP. */
+export function cuddleGuildBebeholder(
+  db: DatabaseSync,
+  p: GuildPrincipal,
+  now = Date.now(),
+) {
+  ready(db);
+  if (p.status !== "active" || p.role === "pending")
+    throw new GuildAuthError("membership_pending", 403);
+  return mutateGuild(db, () => {
+    const key = "bebeholder@" + birthdayClock(new Date(now)).day;
+    const grant = creditGuildXp(db, {
+      memberId: p.id,
+      eventKey: key,
+      xp: 1,
+      score: 1,
+      total: 1,
+      domain: "community",
+      type: "tavern-cuddle",
+      sourceId: key,
+    });
+    if (grant.inserted) reconcileGuildJourney(db, p.id);
+    return { already: !grant.inserted, xp: grant.inserted ? 1 : 0 };
   });
 }
