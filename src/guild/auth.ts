@@ -1,4 +1,4 @@
-import { guildAccountLinksReady } from "../database/migrations/guild-account-links";
+import { guildConsolidationReady } from "../database/migrations/guild-consolidation";
 import {
   createHash,
   createPublicKey,
@@ -256,17 +256,23 @@ export async function finishGuildOidc(
     !same(String(flow.state_hash), guildDigest(input.state))
   )
     throw new GuildAuthError("invalid_login_flow", 400);
-  const linking = db
-    .prepare(
-      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='guild_oauth_links'",
-    )
-    .get()
+  const linking = guildConsolidationReady(db)
     ? db
         .prepare(
-          "SELECT member_id,session_id FROM guild_oauth_links WHERE flow_id=?",
+          "SELECT link_member_id AS member_id,link_session_id AS session_id FROM guild_oauth_flows WHERE id=? AND link_member_id IS NOT NULL",
         )
         .get(input.flowId)
-    : undefined;
+    : db
+          .prepare(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='guild_oauth_links'",
+          )
+          .get()
+      ? db
+          .prepare(
+            "SELECT member_id,session_id FROM guild_oauth_links WHERE flow_id=?",
+          )
+          .get(input.flowId)
+      : undefined;
   const verifyLink = () => {
     if (!linking) return;
     const current = authenticateGuildSession(db, authorization);
@@ -558,7 +564,7 @@ export function startGuildAccountLink(
     codeChallenge: string;
   },
 ) {
-  if (!guildAccountLinksReady(db))
+  if (!guildConsolidationReady(db))
     throw new GuildAuthError("account_link_not_provisioned", 503);
   if (principal.status !== "active" || principal.role === "pending")
     throw new GuildAuthError("membership_pending", 403);
@@ -576,7 +582,7 @@ export function startGuildAccountLink(
       Number(
         db
           .prepare(
-            "SELECT count(*) n FROM guild_oauth_links l JOIN guild_oauth_flows f ON f.id=l.flow_id WHERE l.member_id=? AND f.claimed_at IS NULL AND f.expires_at>?",
+            "SELECT count(*) n FROM guild_oauth_flows WHERE link_member_id=? AND claimed_at IS NULL AND expires_at>?",
           )
           .get(principal.id, new Date().toISOString())!.n,
       ) >= 5
@@ -584,8 +590,8 @@ export function startGuildAccountLink(
       throw new GuildAuthError("login_rate_limited", 429);
     const result = startGuildOidc(db, settings, input);
     db.prepare(
-      "INSERT INTO guild_oauth_links(flow_id,member_id,session_id) VALUES(?,?,?)",
-    ).run(result.flowId, principal.id, principal.sessionId);
+      "UPDATE guild_oauth_flows SET link_member_id=?,link_session_id=? WHERE id=?",
+    ).run(principal.id, principal.sessionId, result.flowId);
     db.exec("COMMIT");
     return result;
   } catch (error) {

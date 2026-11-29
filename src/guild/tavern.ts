@@ -9,13 +9,13 @@ import {
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { GuildAuthError, guildDigest, type GuildPrincipal } from "./auth";
-import { guildTavernReady } from "../database/migrations/guild-tavern";
+import { guildConsolidationReady } from "../database/migrations/guild-consolidation";
 import { mutateGuild } from "./transactions";
 import { tavernCharacterIds } from "./tavern-characters";
 import { discoverScrolls } from "./events";
 const token = () => randomBytes(32).toString("base64url");
 function ready(db: DatabaseSync) {
-  if (!guildTavernReady(db))
+  if (!guildConsolidationReady(db))
     throw new GuildAuthError("tavern_not_provisioned", 503);
 }
 function fresh(
@@ -47,15 +47,12 @@ export function issueTavernTicket(
   return mutateGuild(db, () => {
     fresh(db, p.id, p.sessionId, now);
     const at = new Date(now).toISOString();
-    db.prepare("DELETE FROM guild_tavern_tickets WHERE expires_at<?").run(at);
-    db.prepare("DELETE FROM guild_tavern_connections WHERE expires_at<?").run(
-      at,
-    );
+    db.prepare("DELETE FROM guild_tavern_access WHERE expires_at<?").run(at);
     if (
       Number(
         db
           .prepare(
-            "SELECT count(*) n FROM guild_tavern_tickets WHERE member_id=? AND used_at IS NULL",
+            "SELECT count(*) n FROM guild_tavern_access WHERE kind='ticket' AND member_id=? AND used_at IS NULL",
           )
           .get(p.id)!.n,
       ) >= 10
@@ -63,7 +60,7 @@ export function issueTavernTicket(
       throw new GuildAuthError("login_rate_limited", 429);
     const ticket = token();
     db.prepare(
-      "INSERT INTO guild_tavern_tickets(token_hash,member_id,session_id,expires_at) VALUES(?,?,?,?)",
+      "INSERT INTO guild_tavern_access(kind,token_hash,member_id,session_id,expires_at) VALUES('ticket',?,?,?,?)",
     ).run(
       guildDigest(ticket),
       p.id,
@@ -86,17 +83,17 @@ export function redeemTavernTicket(
   return mutateGuild(db, () => {
     const row = db
       .prepare(
-        "SELECT * FROM guild_tavern_tickets WHERE token_hash=? AND used_at IS NULL AND expires_at>?",
+        "SELECT * FROM guild_tavern_access WHERE kind='ticket' AND token_hash=? AND used_at IS NULL AND expires_at>?",
       )
       .get(guildDigest(value.ticket), new Date(now).toISOString());
     if (!row) throw new GuildAuthError("invalid_tavern_ticket", 401);
     const p = fresh(db, String(row.member_id), String(row.session_id), now);
     db.prepare(
-      "UPDATE guild_tavern_tickets SET used_at=? WHERE token_hash=?",
+      "UPDATE guild_tavern_access SET used_at=? WHERE kind='ticket' AND token_hash=?",
     ).run(new Date(now).toISOString(), guildDigest(value.ticket));
     const connection = token();
     db.prepare(
-      "INSERT INTO guild_tavern_connections(token_hash,member_id,session_id,expires_at) VALUES(?,?,?,?)",
+      "INSERT INTO guild_tavern_access(kind,token_hash,member_id,session_id,expires_at) VALUES('connection',?,?,?,?)",
     ).run(
       guildDigest(connection),
       p.id,
@@ -140,7 +137,7 @@ export function tavernDiscovery(
       .parse(input),
     row = db
       .prepare(
-        "SELECT * FROM guild_tavern_connections WHERE token_hash=? AND expires_at>?",
+        "SELECT * FROM guild_tavern_access WHERE kind='connection' AND token_hash=? AND expires_at>?",
       )
       .get(guildDigest(value.connection), new Date(now).toISOString());
   if (!row) throw new GuildAuthError("invalid_tavern_connection", 401);

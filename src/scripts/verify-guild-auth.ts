@@ -1,3 +1,5 @@
+import { migrateGuildConsolidation } from "../database/migrations/guild-consolidation";
+import { migrateGuildTavern } from "../database/migrations/guild-tavern";
 import { migrateGuildUploads } from "../database/migrations/guild-uploads";
 import { migrateGuildQuestArt } from "../database/migrations/guild-quest-art";
 import { migrateGuildAccountLinks } from "../database/migrations/guild-account-links";
@@ -323,6 +325,8 @@ async function main() {
       migrateGuildQuestArt(db);
       assert.equal(migrateGuildAccountLinks(db).applied, true);
       assert.equal(migrateGuildAccountLinks(db).applied, false);
+      migrateGuildTavern(db);
+      migrateGuildConsolidation(db);
       const original = issueGuildSession(db, member, settings),
         authorization = "Bearer " + original.token,
         principal = authenticateGuildSession(db, authorization),

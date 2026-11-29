@@ -1,4 +1,9 @@
 import {
+  migrateGuildConsolidation,
+  guildConsolidationReady,
+  GUILD_CONSOLIDATION_VERSION,
+} from "../database/migrations/guild-consolidation";
+import {
   migrateGuildTavern,
   guildTavernReady,
   GUILD_TAVERN_VERSION,
@@ -70,9 +75,14 @@ if (!valid) {
               questArt: migrateGuildQuestArt(db),
               accountLinks: migrateGuildAccountLinks(db),
               tavern: migrateGuildTavern(db),
+              consolidation: migrateGuildConsolidation(db),
             }
           : {
               dryRun: true,
+              consolidation: {
+                ready: guildConsolidationReady(db),
+                version: GUILD_CONSOLIDATION_VERSION,
+              },
               tavern: {
                 ready: guildTavernReady(db),
                 version: GUILD_TAVERN_VERSION,

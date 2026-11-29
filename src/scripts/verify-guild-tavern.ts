@@ -1,3 +1,4 @@
+import { migrateGuildConsolidation } from "../database/migrations/guild-consolidation";
 import assert from "node:assert/strict";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -42,6 +43,7 @@ async function main() {
     migrateGuildAccountLinks(db);
     assert.equal(migrateGuildTavern(db).applied, true);
     assert.equal(migrateGuildTavern(db).applied, false);
+    migrateGuildConsolidation(db);
     db.exec(
       "INSERT INTO guild_members(id,display_name,slug,role,status,tavern_character,tavern_master) VALUES('member','Fixture','fixture','guilder','active','galdrim',0)",
     );
@@ -55,7 +57,7 @@ async function main() {
       1,
     );
     assert.notEqual(
-      db.prepare("SELECT token_hash FROM guild_tavern_tickets").get()!
+      db.prepare("SELECT token_hash FROM guild_tavern_access").get()!
         .token_hash,
       ticket.ticket,
     );
@@ -119,6 +121,23 @@ async function main() {
       ),
       { finds: [] },
     );
+    assert.throws(
+      () =>
+        tavernDiscovery(
+          db,
+          { connection: ticket.ticket, object: "anything" },
+          now,
+        ),
+      /invalid_tavern_connection/,
+    );
+    assert.throws(
+      () => redeemTavernTicket(db, { ticket: result.connection }, now),
+      /invalid_tavern_ticket/,
+    );
+    for (let n = 0; n < 11; n++) {
+      const additional = issueTavernTicket(db, p, now);
+      redeemTavernTicket(db, { ticket: additional.ticket }, now);
+    }
     const expired = issueTavernTicket(db, p, now);
     assert.throws(
       () => redeemTavernTicket(db, { ticket: expired.ticket }, now + 60001),
