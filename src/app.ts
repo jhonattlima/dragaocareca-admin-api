@@ -1,4 +1,5 @@
 import {guildTavernRouter} from './routes/guild-tavern.routes';
+import { guildNotificationRouter } from "./routes/guild-notification.routes";
 import { guildEventRouter } from "./routes/guild-events.routes";
 import { guildManualQuestRouter } from "./routes/guild-manual-quests.routes";
 import { guildHealthRouter } from "./routes/guild-health.routes";
@@ -37,6 +38,7 @@ import { trailerCandidateRepository } from "./database/repositories/trailer-cand
 import fs from "node:fs";
 import { getEpisodeProviderMedia } from "./services/episode-promotion-media.service";
 import { getEpisodeMediaFinalPath } from "./services/episode-media-layout.service";
+import { GuildAuthError } from "./guild/auth";
 
 type CandidateStartupState = "pending" | "ready" | "failed";
 let candidateRecoveryState: CandidateStartupState = "pending";
@@ -244,6 +246,7 @@ app.use("/v1/guild", guildHealthRouter);
 app.use("/v1/guild", guildManualQuestRouter);
 app.use("/v1/guild", guildEventRouter);
 app.use("/v1/guild", guildTavernRouter);
+app.use("/v1/guild", guildNotificationRouter);
 app.use("/v1/auth", authRouter);
 app.use("/v1/assets", assetsRouter);
 app.use("/v1/public/episodes", publicEpisodesRouter);
@@ -265,6 +268,11 @@ app.use(
       res
         .status(400)
         .json({ message: "Validation failed", issues: error.issues });
+      return;
+    }
+
+    if (error instanceof GuildAuthError) {
+      res.status(error.status).json({ code: error.code });
       return;
     }
 

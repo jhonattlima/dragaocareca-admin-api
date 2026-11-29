@@ -399,6 +399,10 @@ export const config = {
       clientSecret: process.env.GUILD_GOOGLE_CLIENT_SECRET ?? "",
     },
     storageRoot: path.resolve(process.env.GUILD_STORAGE_ROOT ?? path.resolve(configuredMediaStorageRoot, "..", "generated", "guild")),
+    notifications: {
+      enabled: parseBoolean(process.env.GUILD_NOTIFICATION_WORKER_ENABLED),
+      pollIntervalMs: boundedPositiveInteger(process.env.GUILD_NOTIFICATION_POLL_INTERVAL_MS, 5 * 60 * 1000, "GUILD_NOTIFICATION_POLL_INTERVAL_MS", 60 * 60 * 1000),
+    },
   },
   media: {
     trailerVideoMaxBytes: parseTrailerVideoMaxBytes(process.env.EPISODE_TRAILER_VIDEO_MAX_BYTES),
