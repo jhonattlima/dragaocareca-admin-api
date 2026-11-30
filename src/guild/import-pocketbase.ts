@@ -8,6 +8,12 @@ import {
   guildTables,
   migrateGuildFoundation,
 } from "../database/migrations/guild-foundation";
+import { migrateGuildAuth } from "../database/migrations/guild-auth";
+import { migrateGuildUploads } from "../database/migrations/guild-uploads";
+import { migrateGuildQuestArt } from "../database/migrations/guild-quest-art";
+import { migrateGuildAccountLinks } from "../database/migrations/guild-account-links";
+import { migrateGuildTavern } from "../database/migrations/guild-tavern";
+import { migrateGuildConsolidation } from "../database/migrations/guild-consolidation";
 
 type Row = Record<string, SQLInputValue>;
 type PlanRow = {
@@ -152,7 +158,16 @@ export function importPocketBaseGuild(options: GuildImportOptions) {
     target.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000");
     if (getGuildSchemaState(target) !== "ready")
       throw new Error("Target Guild schema must be provisioned and compatible");
+    // Rehearse against the complete current schema.  Foundation-only rehearsal
+    // breaks idempotent imports as soon as a later migration adds columns to a
+    // table that already contains imported rows (for example push origin).
     migrateGuildFoundation(rehearsal);
+    migrateGuildAuth(rehearsal);
+    migrateGuildUploads(rehearsal);
+    migrateGuildQuestArt(rehearsal);
+    migrateGuildAccountLinks(rehearsal);
+    migrateGuildTavern(rehearsal);
+    migrateGuildConsolidation(rehearsal);
     rehearsal.exec("PRAGMA foreign_keys=OFF");
     for (const table of guildTables) {
       if (table === "guild_schema_migrations") continue;
