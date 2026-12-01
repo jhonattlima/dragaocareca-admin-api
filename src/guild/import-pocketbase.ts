@@ -102,7 +102,9 @@ export type GuildImportOptions = {
   apply?: boolean;
 };
 
-const notificationIdentity = ["member_id", "slot", "title", "body", "path"];
+// This matches the destination table's durable natural key. Live text, path,
+// read state and timestamps may differ from the backup and must be preserved.
+const notificationIdentity = ["member_id", "slot"];
 const sameNotification = (left: Row, right: Row) =>
   notificationIdentity.every((key) => left[key] === right[key]);
 const isoTimestamp = (value: SQLInputValue) => {
@@ -559,7 +561,7 @@ export function importPocketBaseGuild(options: GuildImportOptions) {
           if (plan.table === "guild_notifications") {
             const matches = db
               .prepare(
-                `SELECT * FROM guild_notifications WHERE member_id IS ? AND slot IS ? AND title IS ? AND body IS ? AND path IS ?`,
+                `SELECT * FROM guild_notifications WHERE member_id IS ? AND slot IS ?`,
               )
               .all(...notificationIdentity.map((key) => plan.row[key])) as Row[];
             if (matches.length > 1)

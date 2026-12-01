@@ -195,7 +195,7 @@ try {
     "member1",
     "2026-11-30@10",
     "Reminder",
-    "Equivalent live notification",
+    "Live notification text must be preserved",
     1,
     "2026-12-01T00:01:00.000Z",
     "/membros",
@@ -223,6 +223,11 @@ try {
     target.prepare("SELECT read FROM guild_notifications WHERE id='live-notification'").get()!
       .read,
     1,
+  );
+  assert.equal(
+    target.prepare("SELECT body FROM guild_notifications WHERE id='live-notification'").get()!
+      .body,
+    "Live notification text must be preserved",
   );
   assert.equal(
     target.prepare("SELECT COUNT(*) n FROM guild_notifications").get()!.n,

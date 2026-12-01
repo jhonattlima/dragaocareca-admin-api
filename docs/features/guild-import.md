@@ -39,7 +39,7 @@ npm run import:guild -- \
   --expected-baseline-sha256 OLD_SHA256
 ```
 
-The baseline and its hash are mandatory as a pair. This mode updates only approved source-managed profile timestamps, links semantically identical notifications that were already generated live, and inserts genuinely missing rows. It refuses to overwrite a target changed independently after the original import.
+The baseline and its hash are mandatory as a pair. This mode updates only approved source-managed profile timestamps, links notifications already generated live by their durable member-and-slot key, and inserts genuinely missing rows. Existing live notification text, path, read state and timestamps are preserved. It refuses to overwrite a target changed independently after the original import.
 
 Source database is copied to a restricted temporary directory and opened read-only; original files are preserved. Source and target cannot coincide; storage overlap and symlinks are rejected. Outstanding source WAL is refused: provide a consistent offline backup. All source collections must be mapped or explicitly excluded, preventing silent loss after upstream schema additions.
 
