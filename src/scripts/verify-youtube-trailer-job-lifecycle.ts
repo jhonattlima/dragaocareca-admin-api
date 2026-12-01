@@ -222,7 +222,7 @@ const verifyWorkerFocus = async (): Promise<void> => {
 };
 
 const verifyMetadataAndSafeOutput = async (fixture: Fixture): Promise<void> => {
-  const [{ getDb }, { youtubeTrailerJobRepository }, { createYoutubeTrailerJob, getYoutubeTrailerJob, toYoutubeTrailerJobStatusDto }, { runYoutubeTrailerJobWorkerOnce }] = await Promise.all([
+  const [{ getDb }, { youtubeTrailerJobRepository }, { createYoutubeTrailerJob, getCurrentYoutubeTrailerJob, getYoutubeTrailerJob, toYoutubeTrailerJobStatusDto }, { runYoutubeTrailerJobWorkerOnce }] = await Promise.all([
     import("../database/sqlite.js"),
     import("../database/repositories/youtube-trailer-job.repository.js"),
     import("../services/youtube-trailer-job.service.js"),
@@ -242,8 +242,17 @@ const verifyMetadataAndSafeOutput = async (fixture: Fixture): Promise<void> => {
   assert.deepEqual(provider.metadata, [{ title: "Accepted title", summary: "Accepted summary", hashtags: [] }], "accepted metadata must reach the private provider upload");
   assert.equal(provider.events.includes("begin-session"), true);
 
+  for (let attempt = 0; attempt < 32 && getYoutubeTrailerJob(episodeId, job.jobId)?.status !== "ready"; attempt += 1) {
+    await runYoutubeTrailerJobWorkerOnce({ provider, recoverInterrupted: false });
+  }
+
   const readyJob = getYoutubeTrailerJob(episodeId, job.jobId);
   assert.ok(readyJob);
+  assert.equal(readyJob?.status, "ready");
+  const repeatedAfterReady = await createYoutubeTrailerJob(episodeId, { title: "Repeated title", summary: "Repeated summary" });
+  assert.equal(repeatedAfterReady.jobId, readyJob?.jobId, "a repeated start after provider readiness must reuse the same video job");
+  assert.equal(youtubeTrailerJobRepository.findByEpisodeId(episodeId).length, 1, "provider readiness must not permit a duplicate source upload row");
+  assert.equal((await getCurrentYoutubeTrailerJob(episodeId))?.jobId, readyJob?.jobId, "current lookup must retain the ready source job across page reloads");
   const safe = toYoutubeTrailerJobStatusDto({ ...readyJob!, providerVideoId: "fake-private-video-1" });
   assert.equal(safe.privateWatchUrl, "https://www.youtube.com/watch?v=fake-private-video-1");
   const serialized = JSON.stringify(safe);

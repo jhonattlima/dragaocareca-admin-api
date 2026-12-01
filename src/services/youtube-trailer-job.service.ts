@@ -371,7 +371,7 @@ export const createYoutubeTrailerJob = async (episodeId: number, metadata?: Yout
 export const getCurrentYoutubeTrailerJob = async (episodeId: number): Promise<YoutubeTrailerJobRow | null> => {
   const source = await fingerprintYoutubeTrailerSource(episodeId);
   youtubeTrailerJobRepository.obsoletePriorSource(episodeId, source);
-  return youtubeTrailerJobRepository.findActive(source);
+  return youtubeTrailerJobRepository.findReusable(source);
 };
 
 export const retryYoutubeTrailerJob = async (episodeId: number, jobId: string): Promise<YoutubeTrailerJobRow | null> => {
