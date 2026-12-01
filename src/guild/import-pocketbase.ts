@@ -14,6 +14,7 @@ import { migrateGuildQuestArt } from "../database/migrations/guild-quest-art";
 import { migrateGuildAccountLinks } from "../database/migrations/guild-account-links";
 import { migrateGuildTavern } from "../database/migrations/guild-tavern";
 import { migrateGuildConsolidation } from "../database/migrations/guild-consolidation";
+import { migrateGuildLegacyTop5 } from "../database/migrations/guild-legacy-top5";
 
 type Row = Record<string, SQLInputValue>;
 type PlanRow = {
@@ -96,7 +97,18 @@ export type GuildImportOptions = {
   targetDatabase: string;
   targetStorage: string;
   expectedSourceSha256?: string;
+  baselineDatabase?: string;
+  expectedBaselineSha256?: string;
   apply?: boolean;
+};
+
+const notificationIdentity = ["member_id", "slot", "title", "body", "path"];
+const sameNotification = (left: Row, right: Row) =>
+  notificationIdentity.every((key) => left[key] === right[key]);
+const isoTimestamp = (value: SQLInputValue) => {
+  const time = Date.parse(String(value ?? ""));
+  if (!Number.isFinite(time)) throw new Error("Invalid baseline timestamp");
+  return new Date(time).toISOString();
 };
 
 /** No env/provider imports. All paths explicit; legacy credentials and outbound jobs are never activated. */
@@ -106,6 +118,7 @@ export function importPocketBaseGuild(options: GuildImportOptions) {
     options.sourceStorage,
     options.targetDatabase,
     options.targetStorage,
+    ...(options.baselineDatabase ? [options.baselineDatabase] : []),
   ]) {
     if (!path.isAbsolute(value))
       throw new Error("All import paths must be absolute");
@@ -115,6 +128,15 @@ export function importPocketBaseGuild(options: GuildImportOptions) {
     fs.realpathSync(options.targetDatabase)
   )
     throw new Error("Source and target must be different databases");
+  if (Boolean(options.baselineDatabase) !== Boolean(options.expectedBaselineSha256))
+    throw new Error("Baseline database and approved hash must be provided together");
+  if (
+    options.baselineDatabase &&
+    [options.sourceDatabase, options.targetDatabase].some(
+      (value) => fs.realpathSync(value) === fs.realpathSync(options.baselineDatabase!),
+    )
+  )
+    throw new Error("Baseline database must be distinct from source and target");
   const sourceStorage = fs.realpathSync(options.sourceStorage);
   const targetStorage = path.resolve(options.targetStorage);
   if (
@@ -135,6 +157,14 @@ export function importPocketBaseGuild(options: GuildImportOptions) {
     throw new Error(
       "Provide a consistent offline backup without outstanding WAL",
     );
+  if (
+    options.baselineDatabase &&
+    fs.existsSync(options.baselineDatabase + "-wal") &&
+    fs.statSync(options.baselineDatabase + "-wal").size
+  )
+    throw new Error(
+      "Provide a consistent baseline backup without outstanding WAL",
+    );
   const sourceBytes = fs.readFileSync(options.sourceDatabase);
   const sourceSha256 = digest(sourceBytes);
   if (
@@ -142,10 +172,24 @@ export function importPocketBaseGuild(options: GuildImportOptions) {
     sourceSha256 !== options.expectedSourceSha256
   )
     throw new Error("Source snapshot hash does not match the approved backup");
+  const baselineBytes = options.baselineDatabase
+    ? fs.readFileSync(options.baselineDatabase)
+    : undefined;
+  const baselineSha256 = baselineBytes ? digest(baselineBytes) : undefined;
+  if (
+    baselineSha256 &&
+    baselineSha256 !== options.expectedBaselineSha256
+  )
+    throw new Error("Baseline snapshot hash does not match the approved backup");
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "dc-guild-import-"));
   const copy = path.join(temp, "source.sqlite");
   fs.writeFileSync(copy, sourceBytes, { mode: 0o600 });
+  const baselineCopy = baselineBytes ? path.join(temp, "baseline.sqlite") : undefined;
+  if (baselineCopy) fs.writeFileSync(baselineCopy, baselineBytes!, { mode: 0o600 });
   const source = new DatabaseSync(copy, { readOnly: true });
+  const baseline = baselineCopy
+    ? new DatabaseSync(baselineCopy, { readOnly: true })
+    : undefined;
   const target = new DatabaseSync(options.targetDatabase, {
     readOnly: !options.apply,
   });
@@ -155,6 +199,11 @@ export function importPocketBaseGuild(options: GuildImportOptions) {
   try {
     if (source.prepare("PRAGMA quick_check").get()!.quick_check !== "ok")
       throw new Error("Source integrity check failed");
+    if (
+      baseline &&
+      baseline.prepare("PRAGMA quick_check").get()!.quick_check !== "ok"
+    )
+      throw new Error("Baseline integrity check failed");
     target.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000");
     if (getGuildSchemaState(target) !== "ready")
       throw new Error("Target Guild schema must be provisioned and compatible");
@@ -168,6 +217,7 @@ export function importPocketBaseGuild(options: GuildImportOptions) {
     migrateGuildAccountLinks(rehearsal);
     migrateGuildTavern(rehearsal);
     migrateGuildConsolidation(rehearsal);
+    migrateGuildLegacyTop5(rehearsal);
     rehearsal.exec("PRAGMA foreign_keys=OFF");
     for (const table of guildTables) {
       if (table === "guild_schema_migrations") continue;
@@ -417,7 +467,9 @@ export function importPocketBaseGuild(options: GuildImportOptions) {
     }
     function applyPlans(db: DatabaseSync) {
       let inserted = 0,
-        unchanged = 0;
+        unchanged = 0,
+        reconciled = 0,
+        updated = 0;
       db.exec("BEGIN IMMEDIATE; PRAGMA defer_foreign_keys=ON");
       try {
         for (const plan of plans) {
@@ -428,22 +480,105 @@ export function importPocketBaseGuild(options: GuildImportOptions) {
               "SELECT * FROM guild_import_map WHERE source='pocketbase' AND source_collection=? AND source_id=?",
             )
             .get(plan.sourceCollection, plan.sourceId) as Row | undefined;
+          const targetId = String(mapping?.target_id ?? plan.row.id);
           const existing = db
             .prepare(`SELECT * FROM ${identifier(plan.table)} WHERE id=?`)
-            .get(plan.row.id) as Row | undefined;
+            .get(targetId) as Row | undefined;
           if (mapping) {
+            if (mapping.fingerprint !== plan.fingerprint) {
+              if (
+                !baseline ||
+                !baselineSha256 ||
+                plan.sourceCollection !== "dc_profiles" ||
+                plan.table !== "guild_members" ||
+                mapping.target_id !== plan.row.id ||
+                mapping.target_table !== plan.table ||
+                mapping.run_id !== baselineSha256 ||
+                !existing
+              )
+                throw new Error(
+                  "Previously imported record changed; refusing to overwrite live changes",
+                );
+              const previous = baseline
+                .prepare("SELECT * FROM dc_profiles WHERE id=?")
+                .get(plan.sourceId) as Row | undefined;
+              const current = source
+                .prepare("SELECT * FROM dc_profiles WHERE id=?")
+                .get(plan.sourceId) as Row | undefined;
+              if (!previous || !current || digest(stable(previous)) !== mapping.fingerprint)
+                throw new Error("Baseline does not match the prior imported profile");
+              const changedKeys = new Set(
+                [...new Set([...Object.keys(previous), ...Object.keys(current)])].filter(
+                  (key) => previous[key] !== current[key],
+                ),
+              );
+              if (
+                !changedKeys.size ||
+                [...changedKeys].some((key) => !["support_months", "updated"].includes(key)) ||
+                Object.entries(plan.row).some(
+                  ([key, value]) => key !== "updated_at" && existing[key] !== value,
+                ) ||
+                existing.updated_at !== isoTimestamp(previous.updated)
+              )
+                throw new Error(
+                  "Profile delta conflicts with live changes; refusing to overwrite",
+                );
+              db.prepare("UPDATE guild_members SET updated_at=? WHERE id=?").run(
+                plan.row.updated_at!,
+                plan.row.id!,
+              );
+              db.prepare(
+                "UPDATE guild_import_map SET fingerprint=?,run_id=?,imported_at=? WHERE id=?",
+              ).run(
+                plan.fingerprint,
+                sourceSha256,
+                new Date().toISOString(),
+                mapping.id!,
+              );
+              updated++;
+              continue;
+            }
+            const notificationMatch =
+              plan.table === "guild_notifications" &&
+              mapping.target_table === plan.table &&
+              existing &&
+              sameNotification(existing, plan.row);
             if (
-              mapping.fingerprint !== plan.fingerprint ||
-              mapping.target_id !== plan.row.id ||
+              (!notificationMatch && mapping.target_id !== plan.row.id) ||
               mapping.target_table !== plan.table ||
               !existing ||
-              Object.entries(plan.row).some(([k, v]) => existing[k] !== v)
+              (!notificationMatch &&
+                Object.entries(plan.row).some(([k, v]) => existing[k] !== v))
             )
               throw new Error(
                 "Previously imported record changed; refusing to overwrite live changes",
               );
             unchanged++;
             continue;
+          }
+          if (plan.table === "guild_notifications") {
+            const matches = db
+              .prepare(
+                `SELECT * FROM guild_notifications WHERE member_id IS ? AND slot IS ? AND title IS ? AND body IS ? AND path IS ?`,
+              )
+              .all(...notificationIdentity.map((key) => plan.row[key])) as Row[];
+            if (matches.length > 1)
+              throw new Error("Multiple live notifications match one source record");
+            if (matches.length === 1) {
+              insert(db, "guild_import_map", {
+                id: idFor(sourceKey),
+                source: "pocketbase",
+                source_collection: plan.sourceCollection,
+                source_id: plan.sourceId,
+                target_table: plan.table,
+                target_id: matches[0]!.id,
+                fingerprint: plan.fingerprint,
+                run_id: sourceSha256,
+                imported_at: new Date().toISOString(),
+              });
+              reconciled++;
+              continue;
+            }
           }
           if (existing)
             throw new Error(
@@ -473,7 +608,7 @@ export function importPocketBaseGuild(options: GuildImportOptions) {
         if (mismatch.length)
           throw new Error("Member XP does not reconcile with imported ledger");
         db.exec("COMMIT");
-        return { inserted, unchanged };
+        return { inserted, unchanged, reconciled, updated };
       } catch (error) {
         db.exec("ROLLBACK");
         throw error;
@@ -531,6 +666,7 @@ export function importPocketBaseGuild(options: GuildImportOptions) {
     if (options.apply && !committed)
       for (const file of copiedFiles) fs.rmSync(file, { force: true });
     source.close();
+    baseline?.close();
     target.close();
     rehearsal.close();
     fs.rmSync(temp, { recursive: true, force: true });

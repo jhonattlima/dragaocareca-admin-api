@@ -1,4 +1,9 @@
 import {
+  migrateGuildLegacyTop5,
+  guildLegacyTop5Ready,
+  GUILD_LEGACY_TOP5_VERSION,
+} from "../database/migrations/guild-legacy-top5";
+import {
   migrateGuildConsolidation,
   guildConsolidationReady,
   GUILD_CONSOLIDATION_VERSION,
@@ -76,9 +81,14 @@ if (!valid) {
               accountLinks: migrateGuildAccountLinks(db),
               tavern: migrateGuildTavern(db),
               consolidation: migrateGuildConsolidation(db),
+              legacyTop5: migrateGuildLegacyTop5(db),
             }
           : {
               dryRun: true,
+              legacyTop5: {
+                ready: guildLegacyTop5Ready(db),
+                version: GUILD_LEGACY_TOP5_VERSION,
+              },
               consolidation: {
                 ready: guildConsolidationReady(db),
                 version: GUILD_CONSOLIDATION_VERSION,
