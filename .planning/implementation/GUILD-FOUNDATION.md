@@ -1,6 +1,6 @@
 # Guild foundation — implementation record
 
-Date: 2026-11-24. Scope: additive creation-only migration and initial read endpoints. Central owner: ecosystem; executor: admin-api. Design reference: `../dragaocareca-ecosystem/.planning/proposals/guilda-unification/SCHEMA-PROPOSAL.md`.
+Date: 2026-11-24. Scope: additive creation-only migration and initial read endpoints. Central owner: ecosystem; executor: admin-api. Design reference: `../../../../.planning/proposals/guilda-unification/SCHEMA-PROPOSAL.md`.
 
 Implemented: 34-table versioned/checksummed transactional SQLite migration with explicit target CLI; independent game/achievement/progression modules; scope and game key for achievements; source-aware XP ledger; eight GET contracts and OpenAPI; disposable offline verification. No activation on startup, import, media copying, member auth, mutation workflows or deployment.
 

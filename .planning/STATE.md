@@ -130,8 +130,8 @@ Recent decisions affecting current work:
 | # | Description | Date | Commit | Directory |
 |---|-------------|------|--------|-----------|
 | 261003-4no | Prevent Instagram hashtag overflow on new and retried publication effects | 2026-10-03 | 305cc3e | [261003-4no](./quick/261003-4no-prevent-instagram-hashtag-overflow-on-ne/) |
-| 261009-fq7 | Corrigir publicação social antecipada e metadados Draft em episódios agendados | 2026-10-09 | a9f9bc0 | [261009-fq7](../../dragaocareca-ecosystem/.planning/quick/261009-fq7-corrigir-publica-o-antecipada-de-faceboo/) |
-| 261009-lr9 | Corrigir recuperação de container Instagram ainda em processamento | 2026-10-09 | a9b811e | [261009-lr9](../../dragaocareca-ecosystem/.planning/quick/261009-lr9-corrigir-entrega-ausente-do-instagram-ap/) |
+| 261009-fq7 | Corrigir publicação social antecipada e metadados Draft em episódios agendados | 2026-10-09 | a9f9bc0 | [261009-fq7](../../../.planning/quick/261009-fq7-corrigir-publica-o-antecipada-de-faceboo/) |
+| 261009-lr9 | Corrigir recuperação de container Instagram ainda em processamento | 2026-10-09 | a9b811e | [261009-lr9](../../../.planning/quick/261009-lr9-corrigir-entrega-ausente-do-instagram-ap/) |
 | 4 | corrigir renderização de convidados estruturados no feed RSS | 2026-10-16 | 56bf472 | — |
 | 5 | Normalizar destaques excedentes na geração de summary | 2026-11-06 | 121e4c2 | — |
 
