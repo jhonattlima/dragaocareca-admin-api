@@ -27,7 +27,7 @@ media, or credentials into Git. Rollback is owned by
 
 Workspace layout:
 - `/home/jhonatt/repos/dragaocareca-ecosystem/apps/dragaocareca-admin-api`
-- `/home/jhonatt/repos/dragaocareca-ecosystem/apps/dragaocareca-admin-web`
+- `/home/jhonatt/repos/dragaocareca-ecosystem/apps/dragaocareca-admin-ui`
 
 Telegram launch notifications:
 - queueing/deduping happens in the backend episode lifecycle

@@ -7,6 +7,7 @@
 
 ## High-Signal Rules
 - Keep feed generation server-side.
+- Any code or data change that affects generated feed output must be deployed to production after local verification. Before deployment, follow `dragaocareca-deploy` policy and the Hostinger VPS skill, including any required fresh exact-command approval; never bypass a deployment safety gate.
 - Do not move scheduling/feed rules to frontend.
 - Respect auth toggles:
   - backend `.env.dev`: `AUTH_BYPASS`
@@ -17,5 +18,5 @@
   - delivery in `src/services/telegram.service.ts`
   - startup worker in `src/workers/launch-notification.worker.ts`
 - Use the WSL workspace layout:
-  - `/home/jhonatt/repos/dragaocareca-admin-api`
-  - `/home/jhonatt/repos/dragaocareca-admin-web`
+  - `/home/jhonatt/repos/dragaocareca-ecosystem/apps/dragaocareca-admin-api`
+  - `/home/jhonatt/repos/dragaocareca-ecosystem/apps/dragaocareca-admin-ui`
