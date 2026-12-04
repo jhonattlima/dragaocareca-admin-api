@@ -26,8 +26,8 @@ media, or credentials into Git. Rollback is owned by
 `/srv/dragaocareca/deploy/scripts/rollback-git-release.sh`.
 
 Workspace layout:
-- `/home/jhonatt/repos/dragaocareca-admin-api`
-- `/home/jhonatt/repos/dragaocareca-admin-web`
+- `/home/jhonatt/repos/dragaocareca-ecosystem/apps/dragaocareca-admin-api`
+- `/home/jhonatt/repos/dragaocareca-ecosystem/apps/dragaocareca-admin-ui`
 
 Telegram launch notifications:
 - queueing/deduping happens in the backend episode lifecycle
@@ -185,7 +185,7 @@ and save again.
 Import old `all_episodes.json` into SQLite:
 
 ```bash
-npm run import:episodes -- "/home/jhonatt/repos/dragaocareca-admin-api/data/all_episodes.json"
+npm run import:episodes -- "/home/jhonatt/repos/dragaocareca-ecosystem/apps/dragaocareca-admin-api/data/all_episodes.json"
 ```
 
 The importer supports both array and object JSON shapes and upserts by `episodeId`.

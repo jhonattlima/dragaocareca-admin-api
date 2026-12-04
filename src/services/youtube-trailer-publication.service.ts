@@ -141,11 +141,42 @@ export const publishYoutubeTrailer = async (
     const publishVideo = providerMethod(provider, "publishVideo") as (id: string) => Promise<YoutubeTrailerVideoRecord>;
     const providerId = claimed.providerVideoId!;
     const privateReady = await getVideo(providerId);
-    if (privateReady.privacyStatus !== "private" || privateReady.uploadStatus === "failed" || privateReady.processingStatus === "processing") return failure(publicationLease, "retryable", "YouTube trailer is not privately ready for publication.");
     const providerMetadata = { title, description: episode.summary, categoryId: privateReady.categoryId ?? undefined };
     const providerMetadataJson = JSON.stringify(providerMetadata);
     const metadataDigest = createHash("sha256").update(providerMetadataJson).digest("hex");
     const metadataSnapshotJson = JSON.stringify({ title, summary: episode.summary, hashtags: input.hashtags, description: providerMetadata.description, categoryId: providerMetadata.categoryId });
+    const confirmPublicPublication = async (): Promise<YoutubeTrailerPublicationDto> => {
+      const url = `https://www.youtube.com/watch?v=${providerId}`;
+      const confirmed = persist(publicationLease, { publicationStatus: "public_confirmed", publicConfirmedAt: new Date().toISOString(), canonicalUrl: url });
+      episodeRepository.updateYoutubePublication(episodeId, url, "synced");
+      await retireYoutubePredecessor(episodeId, jobId, provider);
+      const cleanup = await retainEpisodeTrailerVersions(episodeId);
+      const final = youtubeTrailerJobRepository.updatePublication(
+        { ...publicationLease, revision: confirmed.revision },
+        cleanup.status === "complete"
+          ? { retentionStatus: "complete", retentionErrorCategory: null, retentionErrorMessage: null, retentionErrorAt: null }
+          : { retentionStatus: "retryable-error", retentionErrorCategory: cleanup.errorCategory, retentionErrorMessage: cleanup.errorMessage, retentionErrorAt: new Date().toISOString() }
+      );
+      return dto(final ?? confirmed);
+    };
+
+    // A previous request may have reached YouTube but lost the response before
+    // the local public-confirmed boundary was persisted. Reconcile that public
+    // video in place instead of treating it as an invalid private upload.
+    if (privateReady.privacyStatus === "public") {
+      if (privateReady.title !== title || privateReady.description !== episode.summary) {
+        const accepted = await updateMetadata(providerId, providerMetadata);
+        if (accepted.privacyStatus !== "public") return failure(publicationLease, "retryable", "YouTube public trailer metadata update could not be confirmed.");
+      }
+      const metadataAccepted = persist(publicationLease, { publicationStatus: "metadata_accepted", metadataSnapshotJson, metadataDigest, metadataAcceptedAt: new Date().toISOString() });
+      publicationLease = { ...publicationLease, revision: metadataAccepted.revision };
+      let membership = await findPlaylist(providerId);
+      if (!membership) membership = await insertPlaylist(providerId);
+      const playlistConfirmed = persist(publicationLease, { publicationStatus: "playlist_confirmed", playlistMembershipConfirmedAt: new Date().toISOString() });
+      publicationLease = { ...publicationLease, revision: playlistConfirmed.revision };
+      return confirmPublicPublication();
+    }
+    if (privateReady.privacyStatus !== "private" || privateReady.uploadStatus === "failed" || privateReady.processingStatus === "processing") return failure(publicationLease, "retryable", "YouTube trailer is not privately ready for publication.");
     if (claimed.metadataDigest !== metadataDigest) {
       const accepted = await updateMetadata(providerId, providerMetadata);
       if (accepted.privacyStatus !== "private") return failure(publicationLease, "retryable", "YouTube trailer became public before playlist confirmation.");
@@ -165,20 +196,10 @@ export const publishYoutubeTrailer = async (
     const privateConfirmed = await getVideo(providerId);
     if (privateConfirmed.privacyStatus !== "private") return failure(publicationLease, "retryable", "YouTube trailer privacy could not be confirmed before publication.");
     const published = await publishVideo(providerId);
-    const publicConfirmed = await getVideo(providerId);
-    if (published.privacyStatus !== "public" || publicConfirmed.privacyStatus !== "public") return failure(publicationLease, "retryable", "YouTube public publication was not confirmed.");
-    const url = `https://www.youtube.com/watch?v=${providerId}`;
-    const confirmed = persist(publicationLease, { publicationStatus: "public_confirmed", publicConfirmedAt: new Date().toISOString(), canonicalUrl: url });
-    episodeRepository.updateYoutubePublication(episodeId, url, "synced");
-    await retireYoutubePredecessor(episodeId, jobId, provider);
-    const cleanup = await retainEpisodeTrailerVersions(episodeId);
-    const final = youtubeTrailerJobRepository.updatePublication(
-      { ...publicationLease, revision: confirmed.revision },
-      cleanup.status === "complete"
-        ? { retentionStatus: "complete", retentionErrorCategory: null, retentionErrorMessage: null, retentionErrorAt: null }
-        : { retentionStatus: "retryable-error", retentionErrorCategory: cleanup.errorCategory, retentionErrorMessage: cleanup.errorMessage, retentionErrorAt: new Date().toISOString() }
-    );
-    return dto(final ?? confirmed);
+    // The update response is the provider's durable acknowledgement. A list
+    // request immediately afterwards can briefly return stale privacy data.
+    if (published.privacyStatus !== "public") return failure(publicationLease, "retryable", "YouTube public publication was not confirmed.");
+    return confirmPublicPublication();
   } catch (error) {
     const category = typeof error === "object" && error && "category" in error ? String((error as { category: unknown }).category) : "retryable";
     return failure(publicationLease, category, error instanceof Error ? error.message : "Trailer publication failed.");

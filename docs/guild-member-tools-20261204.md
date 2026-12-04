@@ -1,8 +1,8 @@
 # Contas vinculadas, Papaco/Odac e medalhas de XP
 
-Base desta entrega: `workspace/guilda-v09` (`4cd599d`). A `main` da API ainda não
-contém a migração completa da Guilda. Integrar sobre essa base; não publicar a
-`main` antiga como substituta do serviço atual.
+Base desta entrega atualizada: `main` (`1cbebee`), consolidada pelo mantenedor
+em 04/12/2026. A branch recebeu essa versão por merge, preservando as atualizações
+de feed e YouTube. Revisar/publicar pela `main` atual e pelo processo do deploy.
 
 ## Banco e ativação
 

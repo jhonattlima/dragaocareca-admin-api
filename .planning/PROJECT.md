@@ -44,7 +44,7 @@ Serve the public frontend with stable backend-owned data contracts so page rende
 
 - Feed generation is backend-owned and already uses SQLite as the source of truth.
 - Episode management, media storage, Telegram launch notifications, and transcription workflows are already implemented in this backend.
-- The current public site behavior and the `dragaocareca_frontend` repo provide a concrete reference for the required public data shapes.
+- The production public site behavior and the decommissioned `dragaocareca-site-v1` repo provide concrete references for the required public data shapes.
 - Public episodes catalog and episode-detail endpoints are implemented under `/v1/public/episodes` and `/v1/public/episodes/:episodeId`.
 - Public site endpoints are implemented under `/v1/public/about`, `/v1/public/contact`, `/v1/public/social`, `/v1/public/contacts`, and `/v1/public/site-config`.
 - Public supporters data is implemented under `/v1/public/supporters` with `supporters` terminology and documented in the backend OpenAPI/feature docs.
@@ -69,10 +69,10 @@ Serve the public frontend with stable backend-owned data contracts so page rende
 - A single mega-endpoint for all public pages — the scope is distinct endpoints by concern.
 - Public frontend redesign work — this milestone provides data contracts, not UI changes.
 - Replacing the admin authentication model — auth bypass and admin auth behavior remain as-is.
-- `admin-web` integration for pre-filling the summary field — defer to a later milestone in the frontend project.
+- `dragaocareca-admin-ui` integration for pre-filling the summary field — defer to a later milestone in the frontend project.
 - Local Whisper-family speech transcription — removed in favor of remote speech-to-text; WhisperX remains only for timed caption alignment.
 - Staging, backup, and arbitrary-path downloads — v1.3 is limited to final episode artifacts.
-- Angular controls remain in `admin-web`; this API milestone exposes contracts only. Automatic/scheduled publication, browser-side YouTube/OAuth calls, playlist curation, and deleting local videos before a successful public publish remain out of scope.
+- Angular controls remain in `dragaocareca-admin-ui`; this API milestone exposes contracts only. Automatic/scheduled publication, browser-side YouTube/OAuth calls, playlist curation, and deleting local videos before a successful public publish remain out of scope.
 
 ## Context
 
@@ -82,7 +82,7 @@ The backend already owns episode media layout, transcript generation, summary dr
 
 - **Architecture**: Keep feed generation server-side — the frontend must not own scheduling or feed assembly rules.
 - **Source of truth**: SQLite episode data remains canonical for public episode responses.
-- **Compatibility**: Use the existing production site and local `dragaocareca_frontend` repo as the behavioral contract to replace.
+- **Compatibility**: Use the production site and local, decommissioned `dragaocareca-site-v1` repo as behavioral references.
 - **Scope**: Prefer minimal backend-focused changes that can be verified with `npm run typecheck` and `npm run build`.
 - **Terminology**: Use `supporters` naming in public contracts instead of `patreon`.
 - **Runtime**: The Hostinger VPS target has 4 GB RAM — AI work must run sequentially and stay lightweight.
@@ -98,7 +98,7 @@ The backend already owns episode media layout, transcript generation, summary dr
 |----------|-----------|---------|
 | Replace legacy public PHP responses with backend-owned JSON endpoints | The backend already owns canonical content and media rules | ✓ Good |
 | Keep public data split across distinct endpoints | Matches the requested scope and avoids one oversized contract | ✓ Good |
-| Treat the live site and `dragaocareca_frontend` repo as the migration reference | They define the real public data needs better than a greenfield spec | ✓ Good |
+| Treat the live site and `dragaocareca-site-v1` repo as migration references | They define the real public data needs better than a greenfield spec | ✓ Good |
 | Add a repo-native public-catalog verification script | Sandbox networking made localhost validation unreliable | ✓ Good |
 | Use Gemini first with Groq fallback for transcription, and remove local speech-recognition runtimes | Preserve the existing remote-provider flow while avoiding local ASR runtimes on the constrained VPS | ✓ Good |
 | Keep summary generation transcript-only and sequential | The 4 GB VPS target requires lightweight, backend-owned processing | ✓ Good |

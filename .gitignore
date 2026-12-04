@@ -12,6 +12,7 @@ npm-debug.log*
 data/
 remote-norm.xml
 local-norm.xml
+.evaluation/*.mp4
 .planning/research/.cache/
 
 # OS/IDE

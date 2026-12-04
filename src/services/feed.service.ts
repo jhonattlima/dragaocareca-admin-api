@@ -259,7 +259,7 @@ export const buildFeedXml = (episodes: EpisodeRow[]): string => {
   for (const ep of episodes) {
     if (ep.xmlSnapshot) {
       try {
-        const legacyItem = create(normalizeLegacySnapshotMedia(ep.xmlSnapshot, ep.episodeId)).root();
+        const legacyItem = create(legacyItemXml(normalizeLegacySnapshotMedia(ep.xmlSnapshot, ep.episodeId))).root();
         root.import(legacyItem);
         continue;
       } catch {
