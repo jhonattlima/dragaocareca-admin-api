@@ -19,6 +19,7 @@ import {
 import {
   getTrailerCandidateSnapshotPaths,
   normalizeTrailerTranscriptText,
+  TRAILER_CANDIDATE_SHARED_FILE_MODE,
   trailerCandidateExistingFilePath,
   trailerCandidateStoragePath,
   trailerCandidateSourcesStillCurrent,
@@ -182,7 +183,7 @@ const processTrailerCandidateInternal = async (
         const relativePath = path.posix.join(candidate.snapshotRelativePath.replace(/[\\/]+$/u, ""), "transcript.txt");
         const finalTranscriptPath = await trailerCandidateStoragePath(relativePath);
         const temporaryTranscriptPath = `${finalTranscriptPath}.partial`;
-        await fs.promises.writeFile(temporaryTranscriptPath, bytes, { flag: "wx", mode: 0o600 });
+        await fs.promises.writeFile(temporaryTranscriptPath, bytes, { flag: "wx", mode: TRAILER_CANDIDATE_SHARED_FILE_MODE });
         await fs.promises.rename(temporaryTranscriptPath, finalTranscriptPath);
         transcriptValid = true;
         trailerCandidateRepository.updateTrailerTranscript(candidate.candidateId, {
