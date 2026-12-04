@@ -11,7 +11,8 @@ import {
 import { migrateGuildFoundation } from "../database/migrations/guild-foundation";
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dc-guild-import-test-"));
 const sourcePath = path.join(dir, "source.sqlite"),
-  targetPath = path.join(dir, "target.sqlite");
+  targetPath = path.join(dir, "target.sqlite"),
+  baselinePath = path.join(dir, "baseline.sqlite");
 const sourceStorage = path.join(dir, "source-files"),
   targetStorage = path.join(dir, "target-files");
 const source = new DatabaseSync(sourcePath),
@@ -35,6 +36,7 @@ try {
       password: "text",
       tokenKey: "text",
       created: "text",
+      updated: "text",
     },
     dc_quest_log: {
       profile_id: "relation",
@@ -67,6 +69,15 @@ try {
       shared: "bool",
       created: "text",
     },
+    dc_notifications: {
+      profile_id: "relation",
+      slot: "text",
+      title: "text",
+      body: "text",
+      read: "bool",
+      created: "text",
+      path: "text",
+    },
   };
   for (const name of [...sourceGuildCollections, "dc_login_codes"]) {
     const fields = definitions[name] ?? {};
@@ -98,7 +109,7 @@ try {
         ),
       );
   }
-  source.exec(`INSERT INTO dc_profiles VALUES('member1','Synthetic member','member-one','guilder','active',10,2,0,'+5511999999999','old-password','old-token','2026-11-24T00:00:00Z');
+  source.exec(`INSERT INTO dc_profiles VALUES('member1','Synthetic member','member-one','guilder','active',10,2,0,'+5511999999999','old-password','old-token','2026-11-24T00:00:00Z','2026-11-24T00:00:00Z');
     INSERT INTO dc_quest_log VALUES('xp1','member1','palavra@2026-11-24',10,1,1,'[]','2026-11-24T00:00:00Z');
     INSERT INTO dc_game_plays VALUES('play1','member1','palavra','2026-11-24','{}',1,10);
     INSERT INTO dc_achievements VALUES('badge1','Badge','Comum',1,'badge.png','2026-11-24T00:00:00Z');
@@ -112,6 +123,8 @@ try {
     fs.mkdirSync(folder, { recursive: true });
     fs.writeFileSync(path.join(folder, name!), "synthetic-image");
   }
+  fs.copyFileSync(sourcePath, baselinePath);
+  const baselineHash = hash(baselinePath);
   migrateGuildFoundation(target);
   target.exec(
     "CREATE TABLE episodes(id INTEGER PRIMARY KEY,title TEXT); INSERT INTO episodes VALUES(99,'Preserve this podcast');",
@@ -172,6 +185,66 @@ try {
     1,
   );
   assert.deepEqual(target.prepare("PRAGMA foreign_key_check").all(), []);
+  source.exec(`UPDATE dc_profiles SET support_months=3,updated='2026-12-01T00:00:00Z' WHERE id='member1';
+    INSERT INTO dc_notifications VALUES('notification1','member1','2026-11-30@10','Reminder','Equivalent live notification',0,'2026-11-30T10:00:00Z','/membros');
+    INSERT INTO dc_notifications VALUES('notification2','member1','2026-11-28@10','Reminder','Missing historical notification',0,'2026-11-28T10:00:00Z','/membros');`);
+  target.prepare(
+    "INSERT INTO guild_notifications(id,member_id,slot,title,body,read,created_at,path) VALUES(?,?,?,?,?,?,?,?)",
+  ).run(
+    "live-notification",
+    "member1",
+    "2026-11-30@10",
+    "Reminder",
+    "Live notification text must be preserved",
+    1,
+    "2026-12-01T00:01:00.000Z",
+    "/membros",
+  );
+  const deltaOptions = {
+    ...options,
+    baselineDatabase: baselinePath,
+    expectedBaselineSha256: baselineHash,
+    expectedSourceSha256: hash(sourcePath),
+  };
+  const deltaDry = importPocketBaseGuild(deltaOptions);
+  assert.equal(deltaDry.updated, 1);
+  assert.equal(deltaDry.reconciled, 1);
+  assert.equal(deltaDry.inserted, 1);
+  const deltaApplied = importPocketBaseGuild({ ...deltaOptions, apply: true });
+  assert.equal(deltaApplied.updated, 1);
+  assert.equal(deltaApplied.reconciled, 1);
+  assert.equal(deltaApplied.inserted, 1);
+  assert.equal(
+    target.prepare("SELECT updated_at FROM guild_members WHERE id='member1'").get()!
+      .updated_at,
+    "2026-12-01T00:00:00.000Z",
+  );
+  assert.equal(
+    target.prepare("SELECT read FROM guild_notifications WHERE id='live-notification'").get()!
+      .read,
+    1,
+  );
+  assert.equal(
+    target.prepare("SELECT body FROM guild_notifications WHERE id='live-notification'").get()!
+      .body,
+    "Live notification text must be preserved",
+  );
+  assert.equal(
+    target.prepare("SELECT COUNT(*) n FROM guild_notifications").get()!.n,
+    2,
+  );
+  assert.equal(
+    target
+      .prepare(
+        "SELECT target_id FROM guild_import_map WHERE source_collection='dc_notifications' AND source_id='notification1'",
+      )
+      .get()!.target_id,
+    "live-notification",
+  );
+  const deltaRepeat = importPocketBaseGuild({ ...deltaOptions, apply: true });
+  assert.equal(deltaRepeat.inserted, 0);
+  assert.equal(deltaRepeat.reconciled, 0);
+  assert.equal(deltaRepeat.updated, 0);
   const file = target
     .prepare("SELECT storage_key FROM guild_files WHERE visibility='private'")
     .get()!;

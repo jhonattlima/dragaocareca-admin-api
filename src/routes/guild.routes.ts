@@ -1,3 +1,4 @@
+import { guildAuthReady } from "../database/migrations/guild-auth";
 import fs from "node:fs";
 import path from "node:path";
 import { config } from "../config/env";
@@ -33,17 +34,23 @@ export function createGuildRouter(
     next();
   });
   // Admin authentication precedes readiness checks and all protected reads.
-  router.use("/admin", adminAuth);
+  router.use(
+    [
+      "/admin/schema",
+      "/admin/games/plays",
+      "/admin/achievements/awards",
+      "/admin/progression/ledger",
+    ],
+    adminAuth,
+  );
   router.use((_req, res, next) => {
     try {
       const state = getGuildSchemaState(database());
       if (state !== "ready") {
-        res
-          .status(503)
-          .json({
-            code: "guild_schema_unavailable",
-            message: "Guild schema has not been provisioned for this release.",
-          });
+        res.status(503).json({
+          code: "guild_schema_unavailable",
+          message: "Guild schema has not been provisioned for this release.",
+        });
         return;
       }
       next();
@@ -51,9 +58,16 @@ export function createGuildRouter(
       next(error);
     }
   });
-  router.get("/public/games", (_req, res) =>
-    res.json({ items: guildGameCatalog, gameplayAvailable: false }),
-  );
+  router.get("/public/games", (_req, res) => {
+    const ready = guildAuthReady(database());
+    res.json({
+      items: guildGameCatalog.map((game) => ({
+        ...game,
+        playable: ready && game.playable,
+      })),
+      gameplayAvailable: ready,
+    });
+  });
   router.get("/public/achievements", (req, res) => {
     const { limit, offset } = pagination.parse(req.query);
     res.json({

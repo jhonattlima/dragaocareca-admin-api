@@ -67,6 +67,12 @@ export function publicFileUrl(id: unknown, fallback: unknown): string | null {
   if (typeof id === "string" && id)
     return "/v1/guild/public/files/" + encodeURIComponent(id);
   if (typeof fallback === "string" && fallback) {
+    if (
+      /^\/guild\/(?:portraits|achievements)\/[a-zA-Z0-9_.-]+\.(?:webp|png|jpe?g)$/.test(
+        fallback,
+      )
+    )
+      return fallback;
     try {
       const u = new URL(fallback);
       if (

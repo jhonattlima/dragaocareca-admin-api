@@ -16,6 +16,8 @@ for (let i = 0; i < args.length; i++) {
       "--target-db",
       "--target-storage",
       "--expected-source-sha256",
+      "--baseline-db",
+      "--expected-baseline-sha256",
     ].includes(name) ||
     !args[i + 1] ||
     values[name]
@@ -39,6 +41,8 @@ try {
         targetDatabase: values["--target-db"]!,
         targetStorage: values["--target-storage"]!,
         expectedSourceSha256: values["--expected-source-sha256"],
+        baselineDatabase: values["--baseline-db"],
+        expectedBaselineSha256: values["--expected-baseline-sha256"],
         apply,
       }),
       null,

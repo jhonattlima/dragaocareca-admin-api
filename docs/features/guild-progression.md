@@ -1,0 +1,15 @@
+# Guild progression — v0.9 implementation
+
+Implementation lives in the coordinated ecosystem workspace. This document does not claim production activation or complete Taverna/provider acceptance.
+
+The API owns pure Palavra/Desafio engines, immutable daily puzzles and versioned moves. Trivia/Quem-disse remain forthcoming as in the source. Commands require server day, expected version and UUID request ID. A bounded receipt binds each ID to its move; ambiguous retries return the same public result, never another dice roll or XP grant. Private puzzle/state never appear in responses. Existing imported event keys prevent historical reward replay. Engine source content is retained under engines/, without PocketBase globals; TypeScript copies CJS assets into dist.
+
+Health submissions require purpose-bound, owned photographs. Fruit rewards once per Brasília day; blood-proof XP follows the source three-calendar-month interval with month-end clamping. This is a game reward interval. Visibility is owner/admin or explicitly shared approved members. Private proof uploads allow8MiB; public avatar/catalog/quest artwork allows2MiB. V2 decodes, orients, resizes and strips photograph metadata before storage.
+
+Manual quests validate published window, audience, proof and once/daily/weekly/custom interval on the server. Delivery grants XP immediately, matching source behavior; no approval step was invented. Revocation appends one linked negative ledger entry, preserves original history and used cycle, and refuses a negative balance. Awards remain distinct from XP/game state. Derived badges reconcile only on validated writes, never import/startup.
+
+Events expose countdown during24hours before start and discovery only while active. The first discovery freezes the scroll snapshot and receives the first bonus exactly once. Subsequent discoverers receive that same snapshot. Start after discoveries and hiding-place assignments during active events are locked. Discovery is an internal function awaiting verified Taverna ingress; there is deliberately no member HTTP discovery endpoint. Administration and private own archive use explicit domain routes; participation returns aggregates without game puzzles or contacts.
+
+Migration004 extends upload-purpose metadata for administrator quest artwork, preserving003rows and checksum. Foundation001 and existing game version columns remain unchanged. Apply migrations in numeric order. Source backup/imported XP is never replayed.
+
+Verification commands: verify:guild-games, verify:guild-health, verify:guild-manual-quests, verify:guild-events, verify:guild-auth. V2 owns protocol tests and snapshot-copy SSR/form verification. Static task/quiz commands retain source forthcoming guards; dedicated domain quests cannot use generic submission. Remaining phase26 work: final contract review and mixed verification; phase27 owns notifications/Taverna; phase28 owns final rehearsal/import/preview. Upload staging retention/quota must be addressed before activation. Real Telegram preview login and historical Taverna volume remain owner-deferred.

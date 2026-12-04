@@ -118,6 +118,11 @@ const run = async (): Promise<void> => {
       };
       const first = await createFixture(992051, transcript);
       const firstTranscriptPath = await candidateService.trailerCandidateExistingFilePath(first.trailerTranscriptRelativePath!);
+      assert.equal(
+        (await fs.promises.stat(firstTranscriptPath)).mode & 0o777,
+        candidateService.TRAILER_CANDIDATE_SHARED_FILE_MODE,
+        "private candidate transcripts must remain group-readable by the isolated caption worker",
+      );
       const audioPath = await candidateService.trailerCandidateStoragePath(path.join(first.snapshotRelativePath, "trailer.mp3"));
       const firstAudioHash = hash(await fs.promises.readFile(audioPath));
       const transcriptHash = hash(await fs.promises.readFile(firstTranscriptPath));

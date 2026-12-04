@@ -67,6 +67,11 @@ export type TrailerCandidateEnqueueResult = {
 
 type Source = { kind: "cover" | "audio" | "transcript"; path: string; sha256: string; bytes: number };
 
+// Candidate transcripts are private, but the isolated caption-aligner runs as a
+// different user in the same deployment group. Keep owner write access and grant
+// that private group read-only access; never expose transcript contents globally.
+export const TRAILER_CANDIDATE_SHARED_FILE_MODE = 0o640;
+
 export const normalizeTrailerTranscriptText = (text: string): string => text
   .split(/\r?\n/u)
   .map((line) => line.trim())
@@ -388,7 +393,7 @@ export const createTrailerCandidateWithTranscript = async (
     const transcriptBytes = Buffer.from(normalizedTranscriptText, "utf8");
     const transcriptSha256 = createHash("sha256").update(transcriptBytes).digest("hex");
     const transcriptPath = await trailerCandidateStoragePath(transcriptRelativePath);
-    await fs.promises.writeFile(transcriptPath, transcriptBytes, { flag: "wx", mode: 0o600 });
+    await fs.promises.writeFile(transcriptPath, transcriptBytes, { flag: "wx", mode: TRAILER_CANDIDATE_SHARED_FILE_MODE });
     const currentAfterSnapshot = await getCurrentTrailerCandidateSourceFingerprint(episodeId);
     if (currentAfterSnapshot !== sourceFingerprint) throw new StaleTrailerCandidateSourceError();
     const created = trailerCandidateRepository.createOrReuse({

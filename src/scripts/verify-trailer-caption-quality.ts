@@ -8,6 +8,7 @@ import {
   TRAILER_CAPTION_METRIC_VERSION,
   TRAILER_CAPTION_MODEL_ID,
   TRAILER_CAPTION_MODEL_REVISION,
+  requestRemoteTrailerCaptionAlignment,
   type TrailerCaptionCalibration,
   type TrailerCaptionCapacityEvidence,
 } from "../services/trailer-caption-alignment.service";
@@ -93,6 +94,33 @@ const run = async (): Promise<void> => {
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.fontSize, 75);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.waveform.gradientStart, "#00ffff");
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.waveform.gradientEnd, "#ff00ff");
+  let remoteCalls = 0;
+  const remoteOutput = JSON.stringify({ status: "aligned", words: [] });
+  const remoteRequest: typeof fetch = async (input, init) => {
+    remoteCalls++;
+    assert.equal(String(input), "http://trailer-caption-aligner:8090/v1/align");
+    assert.equal(init?.method, "POST");
+    assert.equal(init?.redirect, "error");
+    assert.equal((init?.headers as Record<string, string>)["Content-Type"], "application/json");
+    assert.deepEqual(JSON.parse(String(init?.body)), {
+      audioPath: "/app/data/media/candidate/audio.mp3",
+      transcriptPath: "/app/data/media/candidate/transcript.txt",
+      modelPath: "/app/data/generated/aligner-model",
+    });
+    return new Response(remoteOutput, { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  assert.equal(await requestRemoteTrailerCaptionAlignment("http://trailer-caption-aligner:8090", {
+    audioPath: "/app/data/media/candidate/audio.mp3",
+    transcriptPath: "/app/data/media/candidate/transcript.txt",
+    modelPath: "/app/data/generated/aligner-model",
+  }, remoteRequest), remoteOutput);
+  assert.equal(remoteCalls, 1);
+  await assert.rejects(
+    () => requestRemoteTrailerCaptionAlignment("https://public.example", {
+      audioPath: "/private/audio.mp3", transcriptPath: "/private/transcript.txt", modelPath: "/private/model",
+    }, remoteRequest),
+    /invalid_aligner_endpoint/,
+  );
   console.log(`PASS: ${data.cases.length} synthetic metric fixtures; production quality/capacity gates remain unavailable`);
 };
 

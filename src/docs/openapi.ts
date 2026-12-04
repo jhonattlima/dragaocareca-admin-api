@@ -1,3 +1,6 @@
+import {guildProgressionPaths} from './guild-progression.openapi';
+import { guildCommunityContractPaths } from './guild-community-contract.openapi';
+import { guildAuthPaths } from "./guild-auth.openapi";
 import swaggerJsdoc from "swagger-jsdoc";
 import { guildOpenApiPaths } from "./guild.openapi";
 import {
@@ -21,6 +24,7 @@ export const swaggerSpec = swaggerJsdoc({
     ],
     components: {
       securitySchemes: {
+        guildSessionAuth: { type: "http", scheme: "bearer", bearerFormat: "opaque Guild session" },
         bearerAuth: {
           type: "http",
           scheme: "bearer",
@@ -644,6 +648,9 @@ export const swaggerSpec = swaggerJsdoc({
     },
     paths: {
       ...guildOpenApiPaths,
+      ...guildAuthPaths,
+      ...guildCommunityContractPaths,
+      ...guildProgressionPaths,
       "/internal/promotions": {
         post: {
           tags: ["Internal Promotion"],

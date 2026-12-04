@@ -194,6 +194,7 @@ type SqliteYoutubeTrailerJobRow = {
 };
 
 const activeStatuses = "'queued', 'claimed', 'transferring', 'processing', 'cancel_requested'";
+const reusableStatuses = `${activeStatuses}, 'ready'`;
 const leaseOwnedStatuses = "'claimed', 'transferring', 'processing', 'cancel_requested'";
 
 const mapRow = (row: SqliteYoutubeTrailerJobRow | undefined): YoutubeTrailerJobRow | null => {
@@ -291,6 +292,15 @@ const updateWithPublicationLease = (
 
 export const youtubeTrailerJobRepository = {
   createOrReuse(input: CreateYoutubeTrailerJobInput): YoutubeTrailerJobRow {
+    // A provider video is the durable result for a source fingerprint. Once a
+    // job reaches ready, repeating the start request must return that same job;
+    // otherwise a page refresh or repeated operator action uploads identical
+    // bytes as a second YouTube Short.
+    const existing = youtubeTrailerJobRepository.findReusable(input);
+    if (existing) {
+      episodePublicationRepository.bindYoutubeReplacementJob({ episodeId: input.episodeId, sourceSha256: input.sourceSha256, sourceBytes: input.sourceBytes, jobId: existing.jobId });
+      return existing;
+    }
     const now = nowIso();
     getDb().prepare(`
       INSERT INTO youtube_trailer_jobs (
@@ -299,7 +309,7 @@ export const youtubeTrailerJobRepository = {
       ) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?)
       ON CONFLICT DO NOTHING
     `).run(input.jobId, input.episodeId, input.sourceFileName, input.sourceSha256, input.sourceBytes, now, input.metadataSnapshotJson ?? null, now, now);
-    const job = youtubeTrailerJobRepository.findActive(input) as YoutubeTrailerJobRow;
+    const job = youtubeTrailerJobRepository.findReusable(input) as YoutubeTrailerJobRow;
     episodePublicationRepository.bindYoutubeReplacementJob({ episodeId: input.episodeId, sourceSha256: input.sourceSha256, sourceBytes: input.sourceBytes, jobId: job.jobId });
     return job;
   },
@@ -331,6 +341,10 @@ export const youtubeTrailerJobRepository = {
 
   findActive(source: YoutubeTrailerSource): YoutubeTrailerJobRow | null {
     return selectOne(`episode_id = ? AND source_file_name = ? AND source_sha256 = ? AND source_bytes = ? AND status IN (${activeStatuses}) ORDER BY created_at ASC, job_id ASC`, source.episodeId, source.sourceFileName, source.sourceSha256, source.sourceBytes);
+  },
+
+  findReusable(source: YoutubeTrailerSource): YoutubeTrailerJobRow | null {
+    return selectOne(`episode_id = ? AND source_file_name = ? AND source_sha256 = ? AND source_bytes = ? AND status IN (${reusableStatuses}) ORDER BY CASE WHEN status = 'ready' THEN 1 ELSE 0 END ASC, datetime(created_at) DESC, job_id DESC`, source.episodeId, source.sourceFileName, source.sourceSha256, source.sourceBytes);
   },
 
   claim(source: YoutubeTrailerSource, jobId: string, expectedRevision: number, leaseId: string): YoutubeTrailerJobRow | null {

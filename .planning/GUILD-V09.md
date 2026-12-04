@@ -1,0 +1,11 @@
+# Guild integration work — v0.9
+
+Canonical requirements/phases are owned by dragaocareca-ecosystem `.planning/REQUIREMENTS.md`, `ROADMAP.md` and `proposals/guilda-unification/EXECUTION.md`; do not start an independent backend-only milestone for the full product. Implementation happens in coordinated guilda-v09 worktrees; preserve unrelated original AGENTS/feed edits.
+
+Backend responsibilities: additive Guild migrations/import, separate member OIDC/opaque sessions/private media, community domain commands, typed pure-game gateway and transactional XP/quests/events, notifications and Taverna identity ingress. V2 consumes explicit contracts; source PB helpers are reference content only. Existing podcast/admin/feed/publication rules stay compatible.
+
+Phase25 APIff96873 completed the initial community slice after245e808/7e455e4. Phase26 is active: native source game rules, day/version/request-ID protocol, health proofs, immutable XP ledger/reversals and event/manual quests. Games use existing guild_game_plays.version/state_version, with bounded receipts in private JSON; do not create a competing version counter. Existing source soon flags remain.
+
+Validation: npm run typecheck/build; verify:guild-foundation, verify:guild-import, verify:guild-auth, verify:guild-games, verify:guild-health. V2 owns the cross-service snapshot-copy verifier; it renders16community pages (18with games) and tests mutations against a disposable database. This is not real Telegram login proof. No production import/deploy yet; provider registration and absent old Taverna volume were deferred by owner. Complete remaining services and mixed rehearsal before rollout.
+
+2026-11-25 phase26 checkpoint: versioned pure games, health/manual quests, append-only XP reversals, event definitions/frozen discovery service and rankings implemented; V2 management adapters consume explicit domains. Migration004 adds quest artwork purpose. API build/foundation/import/auth/game/health/manual/event verifiers pass. V2 snapshot-copy smoke:19SSRpages/7mutations,33focused consumer tests. Discovery still requires phase27 verified Taverna ingress; no member discovery route. New services not deployed. Upload retention/quota and final mixed rehearsal remain required before activation.

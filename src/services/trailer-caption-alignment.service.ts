@@ -288,6 +288,37 @@ const runAligner = (args: string[]): Promise<string> => new Promise((resolve, re
   child.once("close", (code) => code === 0 ? finish(undefined, stdout) : finish(new Error("alignment_failed")));
 });
 
+type RemoteAlignerInput = {
+  audioPath: string;
+  transcriptPath: string;
+  modelPath: string;
+};
+
+export const requestRemoteTrailerCaptionAlignment = async (
+  endpoint: string,
+  input: RemoteAlignerInput,
+  request: typeof fetch = fetch,
+): Promise<string> => {
+  const base = new URL(endpoint);
+  if (base.protocol !== "http:" || base.username || base.password || base.search || base.hash) {
+    throw new Error("invalid_aligner_endpoint");
+  }
+  const target = new URL("/v1/align", base);
+  const response = await request(target, {
+    method: "POST",
+    redirect: "error",
+    headers: { "Content-Type": "application/json", "Accept": "application/json" },
+    body: JSON.stringify(input),
+    signal: AbortSignal.timeout(ALIGNMENT_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error("alignment_failed");
+  const declaredLength = Number(response.headers.get("content-length") ?? "0");
+  if (declaredLength > MAX_ALIGNMENT_OUTPUT_BYTES) throw new Error("output_limit");
+  const output = await response.text();
+  if (Buffer.byteLength(output) > MAX_ALIGNMENT_OUTPUT_BYTES) throw new Error("output_limit");
+  return output;
+};
+
 export const alignTrailerTranscript = async (input: {
   candidate: TrailerCandidateRow;
 }): Promise<TrailerCaptionAlignmentResult> => {
@@ -315,7 +346,14 @@ export const alignTrailerTranscript = async (input: {
   const scriptPath = path.resolve(__dirname, "../../scripts/whisperx_align.py");
   const args = [scriptPath, "--audio", audioPath, "--transcript", path.resolve(transcriptPath), "--model-dir", path.resolve(modelPath)];
   try {
-    const output = await runAligner(args);
+    const remoteEndpoint = process.env.TRAILER_CAPTION_ALIGNER_URL?.trim();
+    const output = remoteEndpoint
+      ? await requestRemoteTrailerCaptionAlignment(remoteEndpoint, {
+          audioPath: path.resolve(audioPath),
+          transcriptPath: path.resolve(transcriptPath),
+          modelPath: path.resolve(modelPath),
+        })
+      : await runAligner(args);
     const parsed: unknown = JSON.parse(output);
     if (!parsed || typeof parsed !== "object" || !Array.isArray((parsed as { words?: unknown }).words)) throw new Error("invalid output");
     const adapter = parsed as { words: Array<Record<string, unknown>>; status?: string; alignerVersion?: string; modelId?: string; modelRevision?: string; modelSha256?: string; audioSha256?: string; transcriptSha256?: string };
