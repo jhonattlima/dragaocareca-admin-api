@@ -1,6 +1,7 @@
 import { GuildAuthError } from "./auth";
 import { guildId } from "./transactions";
 import { birthdayClock } from "./birthdays";
+import { reconcileGuildXpMilestones } from "./xp-achievements";
 import type { DatabaseSync } from "node:sqlite";
 
 /** Operational ledger projection remains protected by podcast-admin JWT. */
@@ -141,6 +142,7 @@ export function creditGuildXp(
     db.prepare(
       "UPDATE guild_members SET xp=xp+?,xp_updated_at=? WHERE id=?",
     ).run(input.xp, new Date().toISOString(), input.memberId);
+  reconcileGuildXpMilestones(db, input.memberId);
   return {
     inserted: Boolean(insert.changes),
     grant: db

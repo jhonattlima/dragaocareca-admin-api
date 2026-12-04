@@ -22,6 +22,7 @@ import { startEpisodePromotionWorker } from "./workers/episode-promotion.worker"
 import { startSocialPublicationRetryWorker } from "./workers/social-publication-retry.worker";
 import { startSpotifyEpisodeResolutionWorker } from "./workers/spotify-episode-resolution.worker";
 import { startGuildNotificationWorker } from "./workers/guild-notification.worker";
+import { startGuildXpAchievementWorker } from "./workers/guild-xp-achievements.worker";
 import { recoverTrailerCandidateJobs, startTrailerCandidateWorker } from "./workers/trailer-candidate.worker";
 import { cleanupTrailerCandidateFiles } from "./services/trailer-candidate-file-cleanup.service";
 import { recoverTrailerPromotionJournals } from "./services/trailer-candidate-approval.service";
@@ -108,6 +109,7 @@ const bootstrap = async (): Promise<void> => {
     await startLaunchNotificationWorker();
   }
   await startGuildNotificationWorker();
+  startGuildXpAchievementWorker();
   if (!backgroundWorkersDisabled || socialPublicationRetryWorkerEnabled) {
     await startSocialPublicationRetryWorker();
   }

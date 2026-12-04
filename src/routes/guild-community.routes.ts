@@ -1,4 +1,6 @@
 import { saveFilmReview, removeFilmReview } from "../guild/film-reviews";
+import { previewGuildMemberMerge, mergeGuildMembers } from "../guild/member-merge";
+import { guildMemberToolsReady } from "../database/migrations/guild-member-tools";
 import { publicFileUrl } from "../guild/members";
 import {
   getAdminMember,
@@ -37,6 +39,16 @@ export function createGuildCommunityRouter(
     res.setHeader("Cache-Control", "no-store");
     next();
   });
+  router.post(
+    "/admin/member-merges/preview",
+    guildMemberGuard(database, "admin"),
+    (req, res) => res.json(previewGuildMemberMerge(database(), guildPrincipal(res.locals), req.body)),
+  );
+  router.post(
+    "/admin/member-merges",
+    guildMemberGuard(database, "admin"),
+    (req, res) => res.json(mergeGuildMembers(database(), guildPrincipal(res.locals), req.body)),
+  );
   router.post(
     "/files/upload",
     guildMemberGuard(database, "session"),
@@ -137,9 +149,10 @@ export function createGuildCommunityRouter(
         })
         .parse(req.query);
       const db = database(),
+        visible = guildMemberToolsReady(db) ? "NOT EXISTS(SELECT 1 FROM guild_member_merges merged WHERE merged.source_id=guild_members.id)" : "1=1",
         rows = db
           .prepare(
-            "SELECT id FROM guild_members WHERE (? IS NULL OR tavern_character=?) ORDER BY display_name,id LIMIT ? OFFSET ?",
+            "SELECT id FROM guild_members WHERE "+visible+" AND (? IS NULL OR tavern_character=?) ORDER BY display_name,id LIMIT ? OFFSET ?",
           )
           .all(
             tavern_character ?? null,
@@ -154,7 +167,7 @@ export function createGuildCommunityRouter(
         limit,
         offset,
         totalItems: Number(
-          db.prepare("SELECT count(*) n FROM guild_members").get()!.n,
+          db.prepare("SELECT count(*) n FROM guild_members WHERE "+visible).get()!.n,
         ),
       });
     },
