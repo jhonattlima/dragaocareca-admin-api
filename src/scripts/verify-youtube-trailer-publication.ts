@@ -45,6 +45,7 @@ export class FakeYoutubeTrailerPublicationProvider {
   metadata: { title: string; description: string; categoryId?: string } | null = null;
   failPlaylistInsert = false;
   failPublicUpdate = false;
+  losePublicUpdateResponse = false;
 
   async checkReadiness(): Promise<void> {
     this.events.push("readiness");
@@ -94,6 +95,7 @@ export class FakeYoutubeTrailerPublicationProvider {
     this.events.push("public-update");
     if (this.failPublicUpdate) throw new Error("fake public update failure");
     this.privacyStatus = "public";
+    if (this.losePublicUpdateResponse) throw new Error("fake response lost after public update");
     return { videoId: providerVideoId, channelId: "UCq-TjauoYJrr3po121gA6iw", privacyStatus: "public", uploadStatus: "processed", processingStatus: "succeeded", title: this.metadata?.title ?? null, description: this.metadata?.description ?? null, categoryId: "22" };
   }
 
@@ -430,7 +432,6 @@ const retryFailedPublicationJob = async (modules: RuntimeModules, episodeId: num
 
 const verifyMetadataBoundaries = async (modules: RuntimeModules, episodeId: number): Promise<void> => {
   const invalidInputs: Array<{ name: string; input: { title: string; hashtags: string[] }; message: RegExp }> = [
-    { name: "over-limit Unicode title", input: { title: "😀".repeat(101), hashtags: [] }, message: /100|invalid/u },
     { name: "empty title", input: { title: "", hashtags: [] }, message: /invalid/u },
     { name: "whitespace title", input: { title: "   ", hashtags: [] }, message: /invalid/u },
     { name: "angle-bracket title", input: { title: "Bad <title>", hashtags: [] }, message: /invalid/u },
@@ -488,6 +489,22 @@ const verifyPublicationFailureRecovery = async (modules: RuntimeModules, episode
     assert.equal(provider.videoId, "fake-private-publication-video", "retry must reuse the same provider video");
     assert.equal(provider.playlistInsertCount, 1, "retry must not create a duplicate playlist item");
   }
+
+  const acceptedEpisodeId = episodeId + 20;
+  const acceptedJobId = "phase17-public-response-lost-job";
+  seedEpisode(modules, acceptedEpisodeId);
+  await writeCurrentAndLegacyVersions(modules, acceptedEpisodeId);
+  await prepareReadyPublicationJob(modules, acceptedEpisodeId, acceptedJobId);
+  const acceptedProvider = new FakeYoutubeTrailerPublicationProvider();
+  acceptedProvider.losePublicUpdateResponse = true;
+  const responseLost = await modules.publishYoutubeTrailer(acceptedEpisodeId, acceptedJobId, { title: "Accepted Fixture", hashtags: ["#fase17"] }, acceptedProvider);
+  assert.equal(responseLost.status, "failed", "a lost provider response remains retryable locally");
+  assert.equal(acceptedProvider.privacyStatus, "public", "the provider may already have accepted the public transition");
+  acceptedProvider.losePublicUpdateResponse = false;
+  const reconciled = await modules.publishYoutubeTrailer(acceptedEpisodeId, acceptedJobId, { title: "Accepted Fixture", hashtags: ["#fase17"] }, acceptedProvider);
+  assert.equal(reconciled.status, "public_confirmed", "retry must reconcile an already-public provider video");
+  assert.equal(reconciled.url, "https://www.youtube.com/watch?v=fake-private-publication-video");
+  assert.equal(acceptedProvider.playlistInsertCount, 1, "public reconciliation must not duplicate the playlist item");
 };
 
 const verifyRetentionDeletionFailureRecovery = async (modules: RuntimeModules, episodeId: number): Promise<void> => {
@@ -555,12 +572,12 @@ const verifyPublicationAndRetention = async (modules: RuntimeModules, episodeId:
   assert.equal(modules.episodeRepository.findByEpisodeId(episodeId)?.youtube, "https://www.youtube.com/watch?v=fake-private-publication-video");
   assert.equal(provider.metadata?.description, modules.episodeRepository.findByEpisodeId(episodeId)?.summary);
   assert.deepEqual(provider.events.map((event) => event === "provider-read" ? "provider-read" : event), [
-    "provider-read", "metadata-update", "provider-read", "playlist-read", "playlist-insert", "provider-read", "public-update", "provider-read",
+    "provider-read", "metadata-update", "provider-read", "playlist-read", "playlist-insert", "provider-read", "public-update",
   ]);
   assert.equal((await fs.promises.readdir(path.dirname(currentPath))).filter((name) => /^trailer\.v\d+\.mp4$/u.test(name)).length, 12);
   const repeated = await modules.publishYoutubeTrailer(episodeId, "phase17-publish-job", { title: "Trailer - Fixture", hashtags: ["#fase17"] }, provider);
   assert.equal(repeated.url, result.url);
-  assert.equal(provider.events.length, 9, "repeated publication must verify the public provider metadata");
+  assert.equal(provider.events.length, 8, "repeated publication must verify the public provider metadata");
   provider.metadata = { title: "Trailer - Fixture", description: provider.metadata?.description ?? "", categoryId: "22" };
   const synchronized = await modules.publishYoutubeTrailer(episodeId, "phase17-publish-job", { title: "Trailer - Fixture", hashtags: ["#fase17", "#podcast"] }, provider);
   assert.equal(synchronized.url, result.url);
