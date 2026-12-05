@@ -82,7 +82,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          trap 'docker logs dc-api-http || true; docker logs dc-api-worker || true; docker rm -f dc-api-http dc-api-worker >/dev/null 2>&1 || true' EXIT
+          trap 'docker logs dc-api-http || true; docker logs dc-api-worker || true; docker logs dc-api-compatible || true; docker rm -f dc-api-http dc-api-worker dc-api-compatible >/dev/null 2>&1 || true' EXIT
           common=(--network none --read-only --tmpfs /tmp:rw,noexec,nosuid --tmpfs /app/data:rw,noexec,nosuid,uid=1000,gid=1000,mode=0700
             -e NODE_ENV=production -e SQLITE_PATH=/app/data/fixture.sqlite -e SQLITE_RESET=false
             -e FEED_BASE_LINK=https://example.test -e FEED_AUDIO_BASE=https://example.test/media/
@@ -91,7 +91,8 @@ jobs:
             -e DISABLE_BACKGROUND_WORKERS=true)
           docker run -d --name dc-api-http "${common[@]}" -e RUNTIME_ROLE=http -e ENABLE_TELEGRAM_WORKERS=true -e ENABLE_METRICS_WORKERS=true dc-api:ci
           docker run -d --name dc-api-worker "${common[@]}" -e RUNTIME_ROLE=worker dc-api:ci node dist/worker.js
-          for container in dc-api-http dc-api-worker; do
+          docker run -d --name dc-api-compatible "${common[@]}" dc-api:ci
+          for container in dc-api-http dc-api-worker dc-api-compatible; do
             for attempt in $(seq 1 40); do
               state=$(docker inspect -f '{{.State.Health.Status}}' "$container")
               if [ "$state" = healthy ]; then break; fi
@@ -101,9 +102,11 @@ jobs:
           done
           docker exec -e EXPECTED_SHA="$EXPECTED_SHA" dc-api-http node -e "fetch('http://127.0.0.1:3000/ready').then(r=>r.json()).then(s=>{if(s.release.commit!==process.env.EXPECTED_SHA||s.release.role!=='http'||s.release.workers!==0)process.exit(1)})"
           docker exec -e EXPECTED_SHA="$EXPECTED_SHA" dc-api-worker node -e "const s=JSON.parse(require('fs').readFileSync('/tmp/dragaocareca-worker-health.json'));if(s.release.commit!==process.env.EXPECTED_SHA||s.release.role!=='worker')process.exit(1)"
-          docker stop -t 100 dc-api-http dc-api-worker
+          docker exec dc-api-compatible node -e "fetch('http://127.0.0.1:3000/ready').then(r=>r.json()).then(s=>{if(s.release.role!=='combined'||s.release.workers<3)process.exit(1)})"
+          docker stop -t 100 dc-api-http dc-api-worker dc-api-compatible
           test "$(docker inspect -f '{{.State.ExitCode}}' dc-api-http)" = 0
           test "$(docker inspect -f '{{.State.ExitCode}}' dc-api-worker)" = 0
+          test "$(docker inspect -f '{{.State.ExitCode}}' dc-api-compatible)" = 0
 
   aligner-changes:
     runs-on: ubuntu-24.04

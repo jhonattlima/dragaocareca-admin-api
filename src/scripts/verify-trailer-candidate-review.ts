@@ -595,8 +595,9 @@ const run = async (): Promise<void> => {
     const replacementStatus = await invoke(router, "get", "/:episodeId/trailer-replacements/:sourceRevision", new Request(
       { episodeId: String(decisionEpisodeId), sourceRevision: decision.jsonBody.sourceRevision },
     ));
-    assert.equal(replacementStatus.statusCode, 200, "the returned approved source revision addresses the existing replacement-status route");
-    assert.equal(replacementStatus.jsonBody.sourceRevision, decision.jsonBody.sourceRevision);
+    assert.equal(replacementStatus.statusCode, 404, "private approval alone must not materialize publication; final Save owns that handoff");
+    assert.equal(getDb().prepare("SELECT COUNT(*) AS count FROM episode_publication_intents WHERE episode_id = ?").get(decisionEpisodeId)?.count, 0);
+    assert.equal(getDb().prepare("SELECT COUNT(*) AS count FROM promotion_notifications WHERE episode_id = ?").get(decisionEpisodeId)?.count, 0);
 
     assert.equal(routes.redactTrailerPreviewGrantFromUrl(`/v1/episodes/${episodeId}/trailer-candidates/${candidateId}/preview?grant=secret-token&x=1`),
       `/v1/episodes/${episodeId}/trailer-candidates/${candidateId}/preview?grant=[REDACTED]&x=1`);

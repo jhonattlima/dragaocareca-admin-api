@@ -1,4 +1,4 @@
-export type RuntimeRole = "http" | "worker";
+export type RuntimeRole = "http" | "worker" | "combined";
 export type StopWorker = () => Promise<void>;
 let role: RuntimeRole | undefined;
 let phase: "starting" | "ready" | "draining" = "starting";

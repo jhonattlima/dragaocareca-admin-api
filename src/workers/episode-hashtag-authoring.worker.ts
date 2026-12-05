@@ -1,16 +1,18 @@
 import { canAcquireWork, startPeriodicWorker } from "../runtime/lifecycle";
 import { config } from "../config/env";
-import { episodeRepository } from "../database/repositories/episode.repository";
+import { episodeWorkspaceIds } from "../runtime/episode-workspaces";
 import { recoverSuggestedTagsAuthoring } from "../services/episode-summary.service";
 
 const pollIntervalMs = 30 * 1000;
 
 let activeRun: Promise<void> | null = null;
 
-export const runEpisodeHashtagAuthoringWorkerOnce = async (): Promise<void> => {
-  for (const episode of episodeRepository.listAll()) {
+export const runEpisodeHashtagAuthoringWorkerOnce = async (
+  recover = recoverSuggestedTagsAuthoring,
+): Promise<void> => {
+  for (const episodeId of await episodeWorkspaceIds()) {
     if (!canAcquireWork()) break;
-    await recoverSuggestedTagsAuthoring(episode.episodeId);
+    await recover(episodeId);
   }
 };
 

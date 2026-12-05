@@ -28,7 +28,9 @@ async function main() {
   const model = path.resolve("model.gguf");
   fs.writeFileSync(model, "synthetic");
   let providerCalls = 0;
+  let tagCalls = 0;
   const service = createEpisodeSummaryService({
+    hashtagAuthoring: { async author() { tagCalls++; return { status: "done", errorCategory: null, retryAt: null, candidates: [], retrievals: [], suggestions: [] }; } },
     summaryConfig: { ...config.summary, enabled: true, provider: "llama", primaryProvider: "llama", command: process.execPath, modelPath: model },
     runtime: { async execute() {
       providerCalls++;
@@ -53,6 +55,13 @@ async function main() {
     assert.equal(service.getEpisodeDraftSummaryStatus(123).status, "done");
     assert.ok(providerCalls > 0);
     assert.equal(service.getSuggestedTagsWork(123)?.status, "pending", "follow-up work must remain durable for its own poller");
+    config.youtube.hashtagAuthoring.enabled = true;
+    const { episodeRepository } = await import("../database/repositories/episode.repository.js");
+    assert.equal(episodeRepository.listAll().length, 0, "fixture has no finalized/public episode");
+    const { runEpisodeHashtagAuthoringWorkerOnce } = await import("../workers/episode-hashtag-authoring.worker.js");
+    await runEpisodeHashtagAuthoringWorkerOnce(service.recoverSuggestedTagsAuthoring);
+    assert.equal(tagCalls, 1, "the managed hashtag poller must consume a draft staging workspace too");
+    assert.equal(service.getSuggestedTagsWork(123)?.status, "done");
   }
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });

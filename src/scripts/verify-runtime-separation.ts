@@ -59,9 +59,24 @@ async function main() {
     assert.equal(health.release.commit, env.RELEASE_SHA);
     assert.equal(fs.existsSync(env.OFFLINE_NETWORK_LOG), false, http.output());
     await stop(http.child);
-    const interrupt = launch("server.js", { RUNTIME_ROLE: "http", PORT: "0" });
+    const interrupt = launch("http.js", { RUNTIME_ROLE: "", PORT: "0" });
     await until(() => /"port":\d+/.test(interrupt.output()), interrupt.output);
+    const strictPort = Number(/"port":(\d+)/.exec(interrupt.output())![1]);
+    const strict = await (await fetch(`http://127.0.0.1:${strictPort}/ready`)).json() as typeof health;
+    assert.equal(strict.release.role, "http");
+    assert.equal(strict.release.workers, 0);
     await stop(interrupt.child, "SIGINT");
+
+    // The currently deployed Compose does not set RUNTIME_ROLE or start a second
+    // service. A normal image update must preserve its HTTP + background runtime.
+    const combined = launch("server.js", { RUNTIME_ROLE: "", PORT: "0" });
+    await until(() => /"port":\d+/.test(combined.output()), combined.output);
+    const combinedPort = Number(/"port":(\d+)/.exec(combined.output())![1]);
+    const compatible = await (await fetch(`http://127.0.0.1:${combinedPort}/ready`)).json() as typeof health;
+    assert.equal(compatible.release.role, "combined");
+    assert.ok(compatible.release.workers >= 3, "existing deployment must retain its background work");
+    assert.equal(fs.existsSync(env.OFFLINE_NETWORK_LOG), false, combined.output());
+    await stop(combined.child);
 
     // If worker.js tried to bind the public HTTP port, it would fail with EADDRINUSE.
     heldPort = net.createServer();

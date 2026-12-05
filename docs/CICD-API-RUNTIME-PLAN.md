@@ -1,6 +1,7 @@
 # PR 2 · API HTTP, worker singleton e CI
 
-Status: implementação na branch `codex/cicd-api-runtime`; validação Linux e Docker pelo PR.
+Status: revisão de compatibilidade na branch `codex/cicd-api-runtime`; validar o head final no PR.
+Referência obrigatória: ARCHITECTURE-BASELINE-20261205.md (código, consumidores e GETs atuais).
 Base: `main` 386e92d67a24d33e83976dfd6ee6ae50ec1ca3ff, conferida em 05/12/2026.
 Contrato: IMPLEMENTATION-HANDOFF.md enviado pelo proprietário. Contexto central e
 repositório deploy acessíveis e lidos. A reconciliação com a VPS continua sendo
@@ -10,12 +11,13 @@ um pré-requisito de ativação, separado deste PR de aplicação.
 
 O antigo `server.ts` iniciava workers mesmo com DISABLE_BACKGROUND_WORKERS=true,
 por exceções internas e flags ENABLE_*. Dois slots duplicariam processamento.
-Agora `node dist/server.js` é exclusivamente HTTP e `node dist/worker.js` é
-exclusivamente worker, na mesma imagem. RUNTIME_ROLE, quando informado, deve
+A separação explícita usa `node dist/http.js` e `node dist/worker.js`, na mesma
+imagem. O default `server.js` mantém HTTP + workers do Compose existente; com
+RUNTIME_ROLE=http ele também pode ser um slot estritamente HTTP. O papel deve
 coincidir com o command; divergência encerra o processo. Nenhuma flag ENABLE_*
 transforma o processo HTTP em worker.
 
-Arquivos centrais: `src/runtime/`, `server.ts`, `worker.ts`, `worker-bootstrap.ts`,
+Arquivos centrais: `src/runtime/`, `server.ts`, `http.ts`, `worker.ts`, `worker-bootstrap.ts`,
 starters em `src/workers/` e serviços de transcrição, resumo, Telegram e mosaico.
 Os requests persistem transcrição/resumo e pedidos de mosaico; o consumidor
 separado recupera esses estados, inclusive após reinício. Filas, contratos de
@@ -23,8 +25,10 @@ publicação e lógica de feed existentes são preservados.
 
 ## Contrato de operação
 
-- HTTP: RUNTIME_ROLE=http, DISABLE_BACKGROUND_WORKERS=true, command padrão.
-- Singleton: RUNTIME_ROLE=worker, command `node dist/worker.js`. Usar o MESMO
+- Compatibilidade: server.js sem RUNTIME_ROLE continua combined, como o serviço único atual.
+  Não iniciar outro worker junto desse processo.
+- HTTP separado: http.js, ou server.js com RUNTIME_ROLE=http; DISABLE_BACKGROUND_WORKERS=true.
+- Singleton separado: RUNTIME_ROLE=worker, command `node dist/worker.js`. Usar o MESMO
   SQLite e todos os mesmos diretórios persistentes de mídia, staging, generated,
   candidatos e backups do HTTP. Nunca copiar o banco por slot.
 - As flags antigas ainda selecionam integrações no worker; não passar todas como
@@ -48,6 +52,7 @@ publicação e lógica de feed existentes são preservados.
   valida PID, fase, SHA e idade <30s. API_WORKER_HEALTH_FILE pode substituir
   `/tmp/dragaocareca-worker-health.json` com um caminho gravável no container.
 - Os entrypoints oficiais sempre definem o papel antes de carregar os serviços.
+  Apenas o papel http proíbe estritamente background; combined preserva o serviço legado.
   Uso standalone por verificadores conserva seams inline com providers falsos.
 
 ## CI e evidências
@@ -62,7 +67,8 @@ Os testes novos comprovam:
 - HTTP com todos os ENABLE_* e Guild/candidatos ativados ainda possui zero workers;
 - worker inicia com a porta pública já ocupada por outro listener;
 - shutdown durante primeiro job espera a lease e não readquire/rearma timer;
-- HTTP persiste fila sem chamar provider; outro processo consome o resumo salvo;
+- HTTP persiste fila sem chamar provider; outro processo consome resumo e hashtags do rascunho;
+- server.js sem configuração nova mantém HTTP e workers do deploy existente;
 - SIGTERM real em Linux, incluindo prontidão worker draining;
 - roles incompatíveis falham; release SHA é preservado.
 
@@ -78,11 +84,12 @@ aligner no Dockerfile compartilhado, acionar essa opção na revisão.
 
 ## Compatibilidade, migrações e rollback
 
-NENHUM rollout isolado desta imagem antes do Compose reconciliado: o command
-antigo passa a iniciar somente HTTP; sem adicionar o singleton, filas não rodam.
-Ordem: concluir reconciliação/deploy, revisão conjunta, ensaio e autorização do
-operador. Depois subir HTTP candidato, validar /ready e feed, cortar tráfego,
-parar singleton antigo, iniciar o novo e conferir que existe exatamente um.
+O serviço atual continua compatível: o command padrão mantém HTTP + workers.
+Ativar blue/green ainda depende do Compose reconciliado e de papéis explícitos:
+NUNCA iniciar dois processos combined, nem um combined e um worker separado.
+Para a separação, validar HTTP sem workers, parar o combined antigo antes de
+iniciar o singleton, confirmar exatamente um worker e preservar os volumes.
+Revisão, ensaio e autorização do operador permanecem etapas separadas.
 
 Não há migração de schema nova neste PR. As migrações existentes no getDb são
 aditivas e continuam no contrato atual; ensaiar em cópia e tirar backup antes de
@@ -113,3 +120,19 @@ read-only autorizada; `verify-meta-publication-fixture` exige episódio escolhid
 pelo operador. Esses dois comandos operacionais não são testes herméticos e não
 entram no CI. Contratos/delivery Meta continuam cobertos pelos verificadores fake.
 Ubuntu 24.04 é fixado para evitar mudança implícita da ferramenta FFmpeg no runner.
+
+
+### Revisão fina solicitada pelo proprietário
+
+Conferidos public API/self-hosted media/RSS, source atual do site e admin Angular,
+Guilda/Taverna, Compose e contexto central. As observações e limites constam na
+baseline de arquitetura. Nenhuma alteração foi feita na origem dos dados, feed,
+GUIDs, banco real ou no comando default implantado.
+
+A expectativa antiga de status de substituição após aprovação foi substituída por
+404 + ausência explícita de intents: o contrato atual só cria publicação no Save.
+Não foi restaurada publicação antecipada para fazer esse teste passar.
+O status Telegram agora usa a revisão de payload persistida, validada por episódio,
+SHA e bytes. Teste cobre edição de título no mesmo vídeo, ACKs antigos e fonte diferente.
+O worker de hashtags passa a recuperar staging de rascunhos; um teste atravessa
+HTTP/fila persistida/worker com providers falsos, sem depender de listAll público.
