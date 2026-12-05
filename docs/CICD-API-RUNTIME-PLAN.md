@@ -55,7 +55,7 @@ publicação e lógica de feed existentes são preservados.
 Workflow `API da Guilda`: pull_request para main e acionamento manual. Não publica
 imagem, não acessa VPS e não dispara deploy. npm ci, typecheck, build único e
 cinco grupos explícitos em `scripts/verify-ci.cjs`, que executa dist sem recompilar.
-Cada verifier recebe banco/mídia/temp próprios, sem arquivos env/credenciais de
+Cada verifier recebe banco/mídia próprios ou cria seu fixture isolado, sem arquivos env/credenciais de
 runtime, e um bloqueio de transporte externo. `npm test` é placeholder e não é usado.
 
 Os testes novos comprovam:
@@ -99,3 +99,17 @@ Não restaurar SQLite automaticamente e não apagar mídia/filas.
 - [ ] Suíte completa Linux e Docker aprovados no PR.
 - [ ] Revisão por Jhonat; ativação depende do PR de deploy/reconciliação.
 - [ ] Ensaio real de rollout/rollback e aprovação do operador em etapa posterior.
+
+
+### Ajustes dos verificadores ao contrato atual da main
+
+O CI novo expôs expectativas antigas: erro auth agora inclui `code`, criação de
+episódio exige `youtube`, e texto de candidato é normalizado por linha desde a
+main atual. Apenas os fixtures/assertivas foram alinhados, com respostas completas
+e valores literais; a aplicação não foi revertida para satisfazer testes antigos.
+O runner preserva o `/tmp` esperado pelos verificadores POSIX e passa as flags
+fake-only exigidas. O helper `verify-meta-provider-contract` exige evidência real
+read-only autorizada; `verify-meta-publication-fixture` exige episódio escolhido
+pelo operador. Esses dois comandos operacionais não são testes herméticos e não
+entram no CI. Contratos/delivery Meta continuam cobertos pelos verificadores fake.
+Ubuntu 24.04 é fixado para evitar mudança implícita da ferramenta FFmpeg no runner.

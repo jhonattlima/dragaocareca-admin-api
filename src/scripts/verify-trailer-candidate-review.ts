@@ -330,7 +330,7 @@ const run = async (): Promise<void> => {
     ));
     assert.equal(generation.statusCode, 202, "explicit transcript-backed generation queues an immutable candidate version");
     assert.equal(generation.headers["cache-control"], "private, no-store");
-    assert.equal(generation.jsonBody.transcriptText, generationBody.transcriptText);
+    assert.equal(generation.jsonBody.transcriptText, "Operator-edited trailer text.\nKeep the exact spacing.", "normalize boundary whitespace while preserving the operator words and line breaks");
     assert.equal(generation.jsonBody.transcriptStatus, "done");
     assert.equal(generation.jsonBody.captionMode, "automatic");
     assert.equal(generation.jsonBody.captionStatus, "waveform_only", "explicit opt-in cannot bypass unavailable quality/capacity evidence");
@@ -340,7 +340,7 @@ const run = async (): Promise<void> => {
     const generatedRow = candidates.trailerCandidateRepository.findById(generatedCandidateId)!;
     const generatedTranscriptPath = await candidateService.trailerCandidateExistingFilePath(generatedRow.trailerTranscriptRelativePath!);
     const generatedTranscriptBytes = await fs.promises.readFile(generatedTranscriptPath);
-    assert.equal(generatedTranscriptBytes.toString("utf8"), generationBody.transcriptText);
+    assert.equal(generatedTranscriptBytes.toString("utf8"), "Operator-edited trailer text.\nKeep the exact spacing.");
     assert.equal(createHash("sha256").update(generatedTranscriptBytes).digest("hex"), generatedRow.trailerTranscriptSha256);
     assert.equal(generatedRow.trailerTranscriptStatus, "done");
     assert.equal(episodes.episodeRepository.findByEpisodeId(generationEpisodeId)?.transcriptStatus, "idle");
@@ -349,7 +349,7 @@ const run = async (): Promise<void> => {
     ));
     assert.equal(generatedReview.statusCode, 200);
     assert.equal(generatedReview.jsonBody.isCurrent, true);
-    assert.equal(generatedReview.jsonBody.transcriptText, generationBody.transcriptText);
+    assert.equal(generatedReview.jsonBody.transcriptText, "Operator-edited trailer text.\nKeep the exact spacing.");
     assert.equal(generatedReview.jsonBody.transcriptStatus, "done");
     const serializedGeneratedReview = JSON.stringify(generatedReview.jsonBody);
     for (const forbidden of ["trailerTranscriptRelativePath", "trailerTranscriptSha256", "snapshotRelativePath", "outputRelativePath", "captionAudioSha256", "captionTranscriptSha256", "captionAlignerVersion", "captionModelId", "captionModelRevision", "captionModelSha256", "captionOutputSha256"]) {

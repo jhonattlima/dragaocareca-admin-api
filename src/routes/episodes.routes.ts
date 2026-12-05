@@ -9,7 +9,7 @@ import { episodeCreateSchema, episodeSchema } from "../schemas/episode";
 import { requireAuth } from "../middleware/auth.middleware";
 import { queueLaunchNotification } from "../services/launch-notification.service";
 import { saveEpisodeAndQueuePromotion } from "../services/episode-promotion-save.service";
-import { queueCoverMosaicRefresh } from "../services/cover-mosaic.service";
+import { queueCoverMosaicRefresh as persistCoverMosaicRefresh } from "../services/cover-mosaic.service";
 import { episodeRepository } from "../database/repositories/episode.repository";
 import { youtubeTrailerJobRepository } from "../database/repositories/youtube-trailer-job.repository";
 import {
@@ -63,6 +63,11 @@ import { episodeSourceMutationLockMiddleware, withEpisodeSourceMutationLock } fr
 import type { EpisodeTrailerVideoUploadResponse } from "../schemas/episode-draft-state";
 
 export const episodesRouter = Router();
+
+const queueCoverMosaicRefresh = (): void => {
+  try { persistCoverMosaicRefresh(); }
+  catch (error) { console.warn("Cover mosaic refresh queue unavailable", error instanceof Error ? error.message : String(error)); }
+};
 
 const logArtifactPreparation = (details: {
   event: "queued" | "cache-hit" | "downloaded" | "not-ready" | "expired" | "not-found";

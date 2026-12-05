@@ -18,6 +18,10 @@ async function main() {
     if (canAcquireWork()) acquired++;
     completed = true;
   });
+  const repeated = startPeriodicWorker("leased-fixture", 5, async () => {
+    throw new Error("A concurrent start must not create another poller");
+  });
+  assert.equal(repeated, starting);
   await started;
   assert.equal(runtimeMetadata().workers, 1, "initial pass must already be registered");
   let drained = false;

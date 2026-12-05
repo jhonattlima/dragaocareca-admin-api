@@ -3,6 +3,7 @@ import { installShutdown } from "./runtime/signals";
 import { writeWorkerHealth } from "./runtime/worker-health";
 
 initializeRuntime("worker");
+writeWorkerHealth(); // Invalidate a leftover ready heartbeat before startup maintenance.
 let heartbeat: NodeJS.Timeout | undefined;
 let startup: Promise<void>;
 installShutdown(async () => {

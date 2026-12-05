@@ -4,6 +4,7 @@ let role: RuntimeRole | undefined;
 let phase: "starting" | "ready" | "draining" = "starting";
 const startedAt = new Date().toISOString();
 const workers = new Map<string, StopWorker>();
+const periodicStarts = new Map<string, Promise<StopWorker>>();
 
 export const initializeRuntime = (expected: RuntimeRole): void => {
   if (role || (process.env.RUNTIME_ROLE && process.env.RUNTIME_ROLE !== expected)) {
@@ -31,7 +32,10 @@ export const registerWorker = (name: string, stop: StopWorker): void => {
   if (workers.has(name)) throw new Error(`Worker already registered: ${name}`);
   workers.set(name, stop);
 };
-export const unregisterWorker = (name: string): void => { workers.delete(name); };
+export const unregisterWorker = (name: string): void => {
+  workers.delete(name);
+  periodicStarts.delete(name);
+};
 export const drainWorkers = async (): Promise<void> => {
   beginRuntimeDrain();
   // Each stop clears acquisition synchronously, before waiting for an active lease/job.
@@ -39,7 +43,7 @@ export const drainWorkers = async (): Promise<void> => {
   if (results.some((result) => result.status === "rejected")) throw new Error("Worker drain failed");
 };
 
-export const startPeriodicWorker = async (
+const createPeriodicWorker = async (
   name: string,
   intervalMs: number,
   task: () => Promise<unknown>,
@@ -67,6 +71,23 @@ export const startPeriodicWorker = async (
   if (!options.backgroundInitialRun) await first;
   if (!stopped && canAcquireWork()) timer = setInterval(() => { void run(); }, intervalMs);
   return stop;
+};
+
+export const startPeriodicWorker = (
+  name: string,
+  intervalMs: number,
+  task: () => Promise<unknown>,
+  options: { backgroundInitialRun?: boolean } = {},
+): Promise<StopWorker> => {
+  // Concurrent callers share the first pass and stop handle, without a second timer.
+  const existing = periodicStarts.get(name);
+  if (existing) return existing;
+  const starting = createPeriodicWorker(name, intervalMs, task, options).catch((error: unknown) => {
+    periodicStarts.delete(name);
+    throw error;
+  });
+  periodicStarts.set(name, starting);
+  return starting;
 };
 
 export const shutdownTimeoutMs = (): number => {
