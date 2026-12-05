@@ -48,6 +48,7 @@
     "verify:guild-import": "npm run build && node dist/scripts/verify-guild-import.js",
     "verify:guild-auth": "npm run build && node dist/scripts/verify-guild-auth.js && node dist/scripts/verify-guild-auth-http.js",
     "verify:guild-games": "npm run build && node dist/scripts/verify-guild-games.js",
+    "verify:guild-member-tools": "npm run build && node dist/scripts/verify-guild-member-tools.js",
     "verify:guild-health": "npm run build && node dist/scripts/verify-guild-health.js",
     "verify:guild-manual-quests": "npm run build && node dist/scripts/verify-guild-manual-quests.js",
     "verify:guild-events": "npm run build && node dist/scripts/verify-guild-events.js",

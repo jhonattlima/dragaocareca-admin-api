@@ -1,3 +1,4 @@
+import {migrateGuildMemberTools, guildMemberToolsReady, GUILD_MEMBER_TOOLS_VERSION} from "../database/migrations/guild-member-tools";
 import {
   migrateGuildLegacyTop5,
   guildLegacyTop5Ready,
@@ -82,9 +83,11 @@ if (!valid) {
               tavern: migrateGuildTavern(db),
               consolidation: migrateGuildConsolidation(db),
               legacyTop5: migrateGuildLegacyTop5(db),
+              memberTools: migrateGuildMemberTools(db),
             }
           : {
               dryRun: true,
+              memberTools: {ready:guildMemberToolsReady(db),version:GUILD_MEMBER_TOOLS_VERSION},
               legacyTop5: {
                 ready: guildLegacyTop5Ready(db),
                 version: GUILD_LEGACY_TOP5_VERSION,
