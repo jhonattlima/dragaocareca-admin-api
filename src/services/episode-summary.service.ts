@@ -1,3 +1,4 @@
+import { canAcquireWork, getRuntimeRole } from "../runtime/lifecycle";
 import fs from "node:fs";
 import crypto from "node:crypto";
 import os from "node:os";
@@ -987,16 +988,18 @@ const createEpisodeSummaryService = (deps: EpisodeSummaryServiceDeps = {}) => {
   };
 
   const enqueueSuggestedTagsAuthoring = (episodeId: number): Promise<void> => {
+    if (!canAcquireWork()) return Promise.resolve();
     const previous = tagAuthoringExecutionTail.tail;
     let release!: () => void;
     tagAuthoringExecutionTail.tail = new Promise<void>((resolve) => { release = resolve; });
-    const run = previous.then(() => processSuggestedTagsAuthoring(episodeId)).finally(release);
+    const run = previous.then(() => canAcquireWork() ? processSuggestedTagsAuthoring(episodeId) : undefined).finally(release);
     return run.catch((error: unknown) => {
       console.warn(`[hashtag] authoring failed episode=${episodeId}: ${error instanceof Error ? error.message : String(error)}`);
     });
   };
 
   const scheduleSuggestedTagsRetry = (episodeId: number, retryAt: string | null): void => {
+    if (getRuntimeRole()) return; // Singleton polling owns durable retryAt in deployed runtimes.
     const existing = tagAuthoringTimers.get(episodeId);
     if (existing) clearTimeout(existing);
     if (!retryAt) return;
@@ -1087,31 +1090,13 @@ const createEpisodeSummaryService = (deps: EpisodeSummaryServiceDeps = {}) => {
   await fs.promises.rm(buildFinalSummaryPath(episodeId), { force: true }).catch(() => undefined);
 };
 
-  const queueDraftEpisodeSummary = async (
-    episodeId: number
-  ): Promise<{ queued: boolean; version: number; status: EpisodeDraftStepStatus; progress: number | null; error?: string | null }> => {
-    const configurationError = getSummaryConfigurationErrorForRuntime();
-    const currentState = readDraftState(episodeId);
-    const version = nextEpisodeVersion(currentState);
-
-    if (configurationError) {
-      const nextState = buildErrorDraftState(episodeId, currentState, summaryConfig, configurationError);
-      await writeDraftState(episodeId, nextState);
-      return {
-        queued: false,
-        version: nextState.version,
-        status: nextState.aiSummary.status,
-        progress: nextState.aiSummary.progress ?? null,
-        error: nextState.aiSummary.error ?? null,
-      };
-    }
-
-    const transcript = await ensureTranscriptReady(episodeId, currentState);
-    const nextState = buildDraftStateForSummary(episodeId, currentState, version, now(), summaryConfig, "pending", null);
-    await writeDraftState(episodeId, nextState);
-    console.info(`[summary] queued episode=${episodeId} version=${version} at=${now()}`);
-
-    void runSummaryExclusively(async (): Promise<void> => {
+  const processQueuedEpisodeSummary = async (episodeId: number): Promise<void> => {
+    if (!canAcquireWork()) return;
+    const pending = readDraftState(episodeId);
+    if (!pending || !["pending", "processing"].includes(pending.aiSummary.status)) return;
+    const version = pending.version;
+    const transcript = await ensureTranscriptReady(episodeId, pending);
+    await runSummaryExclusively(async (): Promise<void> => {
       const currentBeforeRun = readDraftState(episodeId);
       if (!currentBeforeRun || currentBeforeRun.version !== version) {
         return;
@@ -1293,7 +1278,7 @@ const createEpisodeSummaryService = (deps: EpisodeSummaryServiceDeps = {}) => {
           summaryDigest: digestSummary(normalizedSummary),
         }) } satisfies EpisodeDraftState;
         await writeDraftState(episodeId, pendingTags);
-        void enqueueSuggestedTagsAuthoring(episodeId);
+        if (!getRuntimeRole()) void enqueueSuggestedTagsAuthoring(episodeId);
         console.info(
           `[summary] finished episode=${episodeId} version=${version} durationMs=${Date.now() - startedAt} at=${new Date().toISOString()}`
         );
@@ -1319,6 +1304,34 @@ const createEpisodeSummaryService = (deps: EpisodeSummaryServiceDeps = {}) => {
       );
     });
 
+  };
+
+  const queueDraftEpisodeSummary = async (
+    episodeId: number
+  ): Promise<{ queued: boolean; version: number; status: EpisodeDraftStepStatus; progress: number | null; error?: string | null }> => {
+    const configurationError = getSummaryConfigurationErrorForRuntime();
+    const currentState = readDraftState(episodeId);
+    const version = nextEpisodeVersion(currentState);
+
+    if (configurationError) {
+      const nextState = buildErrorDraftState(episodeId, currentState, summaryConfig, configurationError);
+      await writeDraftState(episodeId, nextState);
+      return {
+        queued: false,
+        version: nextState.version,
+        status: nextState.aiSummary.status,
+        progress: nextState.aiSummary.progress ?? null,
+        error: nextState.aiSummary.error ?? null,
+      };
+    }
+
+    const transcript = await ensureTranscriptReady(episodeId, currentState);
+    const nextState = buildDraftStateForSummary(episodeId, currentState, version, now(), summaryConfig, "pending", null);
+    await writeDraftState(episodeId, nextState);
+    console.info(`[summary] queued episode=${episodeId} version=${version} at=${now()}`);
+
+    if (!getRuntimeRole()) void processQueuedEpisodeSummary(episodeId).catch((error: unknown) => console.error("Summary failed", error));
+
     return {
       queued: true,
       version,
@@ -1342,6 +1355,7 @@ const createEpisodeSummaryService = (deps: EpisodeSummaryServiceDeps = {}) => {
     normalizeSummaryDraft: normalizeSummaryDraftText,
     getEpisodeDraftSummary,
     queueDraftEpisodeSummary,
+    processQueuedEpisodeSummary,
     abortDraftEpisodeSummary,
     getEpisodeDraftSummaryStatus,
     syncDraftEpisodeSummary,
@@ -1360,6 +1374,7 @@ export const buildSummaryPrompt = defaultSummaryService.buildSummaryPrompt;
 export const normalizeSummaryDraft = defaultSummaryService.normalizeSummaryDraft;
 export const getEpisodeDraftSummary = defaultSummaryService.getEpisodeDraftSummary;
 export const queueDraftEpisodeSummary = defaultSummaryService.queueDraftEpisodeSummary;
+export const processQueuedEpisodeSummary = defaultSummaryService.processQueuedEpisodeSummary;
 export const abortDraftEpisodeSummary = defaultSummaryService.abortDraftEpisodeSummary;
 export const getEpisodeDraftSummaryStatus = defaultSummaryService.getEpisodeDraftSummaryStatus;
 export const syncDraftEpisodeSummary = defaultSummaryService.syncDraftEpisodeSummary;

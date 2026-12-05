@@ -1,3 +1,4 @@
+import { canAcquireWork, startPeriodicWorker } from "../runtime/lifecycle";
 import { config } from "../config/env";
 import { getSpotifyMetricsSnapshotSafe } from "../services/spotify-metrics.service";
 
@@ -7,10 +8,10 @@ const isSpotifyMetricsSnapshot = (
   return !("ok" in value && value.ok === false);
 };
 
-let pollTimer: NodeJS.Timeout | undefined;
 let activeRun: Promise<void> | null = null;
 
 const runOnce = async (logFailures = true): Promise<void> => {
+  if (!canAcquireWork()) return;
   if (activeRun) {
     return activeRun;
   }
@@ -42,39 +43,21 @@ const runOnce = async (logFailures = true): Promise<void> => {
   return activeRun;
 };
 
-const runStartupProbe = (): void => {
-  void runOnce(false).catch(() => {
-    // Startup probe is best-effort; the periodic timer will retry later.
-  });
-};
-
-export const startSpotifyMetricsWorker = async (): Promise<() => void> => {
+export const startSpotifyMetricsWorker = async (): Promise<() => Promise<void>> => {
   if (!config.spotify.enabled) {
     console.log("Spotify metrics worker disabled because SPOTIFY_METRICS_ENABLED is false");
-    return () => undefined;
+    return async () => undefined;
   }
 
   if (config.spotify.sampleIntervalMs <= 0) {
     console.log("Spotify metrics worker disabled by SPOTIFY_METRICS_SAMPLE_INTERVAL_MS");
-    return () => undefined;
+    return async () => undefined;
   }
 
   if (!config.spotify.podcastId || !config.spotify.clientId || !config.spotify.spDc || !config.spotify.spKey) {
     console.log("Spotify metrics worker disabled because Spotify credentials are missing");
-    return () => undefined;
+    return async () => undefined;
   }
 
-  setTimeout(runStartupProbe, 0);
-  pollTimer = setInterval(() => {
-    void runOnce(true).catch((error: unknown) => {
-      console.error("Spotify metrics worker failed", error);
-    });
-  }, config.spotify.sampleIntervalMs);
-
-  return () => {
-    if (pollTimer) {
-      clearInterval(pollTimer);
-      pollTimer = undefined;
-    }
-  };
+  return startPeriodicWorker("spotify-metrics", config.spotify.sampleIntervalMs, () => runOnce(true));
 };

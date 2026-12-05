@@ -54,7 +54,9 @@
     "verify:guild-events": "npm run build && node dist/scripts/verify-guild-events.js",
     "verify:guild-tavern": "npm run build && node dist/scripts/verify-guild-tavern.js",
     "verify:guild-consolidation": "npm run build && node dist/scripts/verify-guild-consolidation.js",
-    "verify:guild-notifications": "npm run build && FEED_BASE_LINK=https://example.test FEED_AUDIO_BASE=https://example.test FEED_IMAGE_BASE=https://example.test FEED_TITLE=test FEED_DESCRIPTION=test FEED_SITE=https://example.test GUILD_ALLOWED_ORIGINS=https://guilda-v2.76.13.229.58.nip.io node dist/scripts/verify-guild-notifications.js"
+    "verify:guild-notifications": "npm run build && FEED_BASE_LINK=https://example.test FEED_AUDIO_BASE=https://example.test FEED_IMAGE_BASE=https://example.test FEED_TITLE=test FEED_DESCRIPTION=test FEED_SITE=https://example.test GUILD_ALLOWED_ORIGINS=https://guilda-v2.76.13.229.58.nip.io node dist/scripts/verify-guild-notifications.js",
+    "worker": "node dist/worker.js",
+    "verify:ci": "node scripts/verify-ci.cjs"
   },
   "keywords": [],
   "author": "",

@@ -5,3 +5,14 @@ data
 .env.*
 .git
 npm-debug.log*
+**/.env
+**/.env.*
+**/secrets
+**/*.sqlite
+**/*.sqlite-*
+**/*.db
+**/*.db-*
+**/*.pem
+**/*.key
+.ci-logs
+.planning

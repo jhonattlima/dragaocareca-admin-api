@@ -40,27 +40,10 @@ import { getEpisodeProviderMedia } from "./services/episode-promotion-media.serv
 import { getEpisodeMediaFinalPath } from "./services/episode-media-layout.service";
 import { GuildAuthError } from "./guild/auth";
 
-type CandidateStartupState = "pending" | "ready" | "failed";
-let candidateRecoveryState: CandidateStartupState = "pending";
-let candidateCleanupState: CandidateStartupState = "pending";
-
-export const beginCandidateLifecycleStartup = (): void => {
-  candidateRecoveryState = "pending";
-  candidateCleanupState = "pending";
-};
-
-export const markCandidateRecoveryReady = (): void => {
-  candidateRecoveryState = "ready";
-};
-export const markCandidateRecoveryFailed = (): void => {
-  candidateRecoveryState = "failed";
-};
-export const markCandidateCleanupReady = (): void => {
-  candidateCleanupState = "ready";
-};
-export const markCandidateCleanupFailed = (): void => {
-  candidateCleanupState = "failed";
-};
+export { beginCandidateLifecycleStartup, markCandidateCleanupFailed, markCandidateCleanupReady, markCandidateRecoveryFailed, markCandidateRecoveryReady } from "./runtime/candidate-lifecycle";
+import { candidateLifecycleState } from "./runtime/candidate-lifecycle";
+import { getDb } from "./database/sqlite";
+import { getRuntimeRole, isRuntimeDraining, runtimeMetadata } from "./runtime/lifecycle";
 
 export const app = express();
 
@@ -167,6 +150,19 @@ app.use("/internal/promotion-media", internalPromotionMediaRouter);
 app.use("/internal/v1", internalEpisodeRouter);
 app.use("/internal/publication", internalPublicationRouter);
 
+// Cheap local readiness: SQLite only, never provider probes or queued-job scans.
+app.get("/ready", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const release = runtimeMetadata();
+  try {
+    getDb().prepare("SELECT 1").get();
+    const ready = release.phase === "ready" && !isRuntimeDraining();
+    res.status(ready ? 200 : 503).json({ status: ready ? "ready" : "unavailable", release });
+  } catch {
+    res.status(503).json({ status: "unavailable", release });
+  }
+});
+
 app.get("/health", async (_req, res, next) => {
   try {
     const missingTelegramConfig: string[] = [];
@@ -178,6 +174,7 @@ app.get("/health", async (_req, res, next) => {
     const botEnabled = missingTelegramConfig.length === 0;
     const now = new Date();
     const nextPendingEpisode = episodeRepository.findNextScheduled(now);
+    const { recovery: candidateRecoveryState, cleanup: candidateCleanupState } = candidateLifecycleState();
     const candidateWorkerEnabled = config.trailerCandidateRenderEnabled;
     const candidateLifecycleReady =
       candidateWorkerEnabled &&
@@ -186,10 +183,11 @@ app.get("/health", async (_req, res, next) => {
 
     res.json({
       status: "ok",
+      release: runtimeMetadata(),
       uptime: process.uptime(),
       bot: {
         enabled: botEnabled,
-        running: botEnabled,
+        running: botEnabled && getRuntimeRole() !== "http",
         reason: botEnabled
           ? null
           : `Missing or disabled Telegram config: ${missingTelegramConfig.join(", ")}`,
@@ -205,7 +203,7 @@ app.get("/health", async (_req, res, next) => {
           : null,
       },
       candidateLifecycle: {
-        workerStatus: !candidateWorkerEnabled
+        workerStatus: getRuntimeRole() === "http" ? "external" : !candidateWorkerEnabled
           ? "disabled"
           : candidateLifecycleReady
             ? "ready"

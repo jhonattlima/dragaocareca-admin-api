@@ -1,3 +1,4 @@
+import { canAcquireWork, getRuntimeRole, startPeriodicWorker } from "../runtime/lifecycle";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -776,7 +777,7 @@ export const queueDraftEpisodeTranscription = async (
   writeDraftState(episodeId, next);
   console.info(`[transcription] queued episode=${episodeId} version=${next.version} at=${new Date().toISOString()}`);
 
-  void transcribeDraftEpisode(episodeId, next.version, provider);
+  if (!getRuntimeRole()) void transcribeDraftEpisode(episodeId, next.version, provider);
 
   return {
     queued: true,
@@ -937,6 +938,7 @@ export const processPendingEpisodeTranscriptions = async (): Promise<{
   let failed = 0;
 
   for (const episode of pending) {
+    if (!canAcquireWork()) break;
     try {
       const result = await deliverEpisodeTranscription(episode.episodeId);
       if (result.delivered) {
@@ -987,14 +989,13 @@ export const clearEpisodeTranscription = async (episodeId: number): Promise<void
   episodeRepository.clearTranscription(episodeId);
 };
 
-export const startEpisodeTranscriptionWorker = async (): Promise<() => void> => {
+export const startEpisodeTranscriptionWorker = async (): Promise<() => Promise<void>> => {
   const configurationError = getTranscriptionConfigurationError();
   if (configurationError) {
     console.log(`Episode transcription worker disabled because transcription settings are incomplete: ${configurationError}`);
-    return () => undefined;
+    return async () => undefined;
   }
 
-  let pollTimer: NodeJS.Timeout | undefined;
   let activeRun: Promise<void> | null = null;
 
   // Only startup may recover rows left processing by a previous process.
@@ -1008,6 +1009,7 @@ export const startEpisodeTranscriptionWorker = async (): Promise<() => void> => 
     const entries = await fs.promises.readdir(config.media.episodesStagingDir, { withFileTypes: true })
       .catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return []; throw error; });
     for (const entry of entries) {
+      if (!canAcquireWork()) break;
       if (!entry.isDirectory() || !/^\d+$/.test(entry.name)) continue;
       const episodeId = Number(entry.name);
       if (!Number.isSafeInteger(episodeId) || activeDraftTranscriptions.has(episodeId)) continue;
@@ -1015,7 +1017,7 @@ export const startEpisodeTranscriptionWorker = async (): Promise<() => void> => 
       if (!state || (state.transcript.status !== "pending" && state.transcript.status !== "processing")) continue;
       if ((draftRetryDeadlines.get(episodeId) ?? 0) > Date.now()) continue;
       draftRetryDeadlines.delete(episodeId);
-      await transcribeDraftEpisode(episodeId, state.version, getConfiguredTranscriptionProvider());
+      await transcribeDraftEpisode(episodeId, state.version, (state.transcript.provider ?? getConfiguredTranscriptionProvider()) as TranscriptionProvider);
     }
   };
 
@@ -1026,6 +1028,7 @@ export const startEpisodeTranscriptionWorker = async (): Promise<() => void> => 
 
     activeRun = (async () => {
       await recoverDrafts();
+      if (!canAcquireWork()) return;
       const result = await processPendingEpisodeTranscriptions();
       if (result.processed > 0) {
         console.log(
@@ -1039,18 +1042,5 @@ export const startEpisodeTranscriptionWorker = async (): Promise<() => void> => 
     return activeRun;
   };
 
-  // Recovery must never hold HTTP startup while processing an entire episode.
-  void runOnce().catch((error: unknown) => console.error("Episode transcription recovery failed", error));
-  pollTimer = setInterval(() => {
-    void runOnce().catch((error: unknown) => {
-      console.error("Episode transcription worker failed", error);
-    });
-  }, Math.min(config.transcription.pollIntervalMs, 30_000));
-
-  return () => {
-    if (pollTimer) {
-      clearInterval(pollTimer);
-      pollTimer = undefined;
-    }
-  };
+  return startPeriodicWorker("episode-transcription", Math.min(config.transcription.pollIntervalMs, 30_000), runOnce, { backgroundInitialRun: true });
 };

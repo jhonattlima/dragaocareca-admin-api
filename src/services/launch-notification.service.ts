@@ -1,3 +1,4 @@
+import { canAcquireWork } from "../runtime/lifecycle";
 import { episodeRepository } from "../database/repositories/episode.repository";
 import { deliverEpisodePublication, isSocialPublicationDue } from "./episode-publication.service";
 import { deliverInstagramReel } from "./instagram-reel-publication.service";
@@ -78,6 +79,7 @@ export const processPendingLaunchNotifications = async (): Promise<{
   let failed = 0;
 
   for (const episode of pending) {
+    if (!canAcquireWork()) break;
     try {
       const result = await deliverPendingLaunchNotification(episode.episodeId);
       if (result.delivered) {
@@ -105,6 +107,7 @@ export const processDueSocialPublicationEffects = async (): Promise<{
   let failed = 0;
 
   for (const item of due) {
+    if (!canAcquireWork()) break;
     const episode = episodeRepository.findByEpisodeId(item.episodeId);
     if (!episode) continue;
     // listDueSocialEffects intentionally remains a persistence-level recovery

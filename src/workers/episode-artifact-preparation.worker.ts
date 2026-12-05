@@ -1,3 +1,4 @@
+import { canAcquireWork, startPeriodicWorker } from "../runtime/lifecycle";
 import {
   cleanupExpiredEpisodeArtifactPreparations,
   initializeEpisodeArtifactPreparations,
@@ -6,11 +7,11 @@ import {
 
 const pollIntervalMs = 30 * 1000;
 
-let pollTimer: NodeJS.Timeout | undefined;
 let activeRun: Promise<void> | null = null;
 let recoveredAtStartup = false;
 
 const runOnce = async (): Promise<void> => {
+  if (!canAcquireWork()) return;
   if (activeRun) {
     return activeRun;
   }
@@ -21,6 +22,7 @@ const runOnce = async (): Promise<void> => {
       await cleanupExpiredEpisodeArtifactPreparations();
       await initializeEpisodeArtifactPreparations({ recoverInterrupted: !recoveredAtStartup });
       recoveredAtStartup = true;
+      if (!canAcquireWork()) return;
       await processNextEpisodeArtifactPreparation();
     } catch (_error) {
       console.error("Episode artifact preparation worker failed");
@@ -32,21 +34,7 @@ const runOnce = async (): Promise<void> => {
   return activeRun;
 };
 
-export const startEpisodeArtifactPreparationWorker = async (): Promise<() => void> => {
+export const startEpisodeArtifactPreparationWorker = async (): Promise<() => Promise<void>> => {
   recoveredAtStartup = false;
-  await runOnce();
-
-  if (!pollTimer) {
-    pollTimer = setInterval(() => {
-      void runOnce();
-    }, pollIntervalMs);
-    pollTimer.unref();
-  }
-
-  return () => {
-    if (pollTimer) {
-      clearInterval(pollTimer);
-      pollTimer = undefined;
-    }
-  };
+  return startPeriodicWorker("episode-artifact-preparation", pollIntervalMs, runOnce);
 };

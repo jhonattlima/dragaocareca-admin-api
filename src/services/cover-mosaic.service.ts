@@ -1,5 +1,7 @@
 import fs from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { startPeriodicWorker } from "../runtime/lifecycle";
 import path from "node:path";
 import { config } from "../config/env";
 import { episodeRepository, type EpisodeRow } from "../database/repositories/episode.repository";
@@ -136,3 +138,17 @@ export const refreshCoverMosaicBackground = async (): Promise<string> => {
 export const getCoverMosaicTileUrls = (): string[] => selectTileUrls(episodeRepository.listAll());
 
 export const getCoverMosaicBackgroundPath = (): string => mosaicPath;
+
+const mosaicQueue = path.join(path.dirname(mosaicPath), "cover-mosaic-jobs");
+export const queueCoverMosaicRefresh = (): void => {
+  mkdirSync(mosaicQueue, { recursive: true });
+  writeFileSync(path.join(mosaicQueue, `${randomUUID()}.job`), "", { flag: "wx" });
+};
+export const startCoverMosaicWorker = () => startPeriodicWorker("cover-mosaic", 30_000, async () => {
+  const pending = (await fs.readdir(mosaicQueue).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return []; throw error;
+  })).filter((name) => /^[a-f0-9-]{36}\.job$/.test(name));
+  if (!pending.length) return;
+  await refreshCoverMosaicBackground();
+  await Promise.all(pending.map((name) => fs.unlink(path.join(mosaicQueue, name))));
+});
