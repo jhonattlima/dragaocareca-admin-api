@@ -129,7 +129,7 @@ const verifyUploadBoundary = async (): Promise<void> => {
     const unauthenticated = await invokeUpload(Buffer.from("first MP4"), "trailer.mp4", "video/mp4");
     assert.equal(unauthenticated.error, undefined);
     assert.equal(unauthenticated.response.statusCode, 401);
-    assert.deepEqual(unauthenticated.response.jsonBody, { message: "Missing Bearer token" });
+    assert.deepEqual(unauthenticated.response.jsonBody, { code: "authentication_required", message: "Missing Bearer token" });
     assert.equal(await fs.promises.lstat(finalPath).then(() => true).catch(() => false), false);
 
     config.auth.bypassInDev = true;

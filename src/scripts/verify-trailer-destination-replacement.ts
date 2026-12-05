@@ -232,6 +232,30 @@ const run = async (): Promise<void> => {
     const completedStatus = await invoke(episodesRouter as unknown as Router, "get", "/:episodeId/trailer-replacements/:sourceRevision", new Request({ episodeId: "981903", sourceRevision: second.sourceRevision }, {}));
     assert.equal(completedStatus.jsonBody.replacementComplete, true, "aggregate completes only after Meta retirement and both Telegram replacements are confirmed");
     assert.equal(completedStatus.jsonBody.telegram.destinations.guild_trailer.messageId, "guild-message-stable");
+    const revisedRequest = buildEpisodePromotionRequest({
+      episodeId: 981903, title: "Final title after operator correction", episodeNumber: 981903,
+      publicDownloadUrl: telegramRequest.public_download_url, imageUrl: telegramRequest.image_url,
+      trailerMediaReference: telegramRequest.trailer.media_reference,
+      trailerSha256: telegramRequest.trailer.sha256, trailerByteCount: telegramRequest.trailer.byte_count,
+    });
+    assert.notEqual(revisedRequest.source_revision, telegramRequest.source_revision, "metadata edits create a new payload revision for the same media");
+    episodePromotionRepository.upsertPromotionIntent({ request: revisedRequest, requestFingerprint: getPromotionRequestFingerprint(revisedRequest) });
+    assert.equal(getTrailerReplacementStatus(981903, second.sourceRevision)?.telegram.status, "pending", "old metadata acknowledgements must not satisfy the latest payload");
+    for (const destination of revisedRequest.destinations) {
+      episodePromotionRepository.recordPromotionAcknowledgement({
+        notificationId: revisedRequest.notification_id, destination, sourceRevision: revisedRequest.source_revision,
+        acknowledgement: { destination, status: "complete", message_id: "corrected-" + destination, acknowledged_at: new Date().toISOString() },
+      });
+    }
+    assert.equal(getTrailerReplacementStatus(981903, second.sourceRevision)?.telegram.status, "complete");
+    assert.equal(getTrailerReplacementStatus(981903, second.sourceRevision)?.telegram.destinations.guild_trailer?.messageId, "corrected-guild_trailer");
+    const differentMedia = buildEpisodePromotionRequest({
+      episodeId: 981903, title: revisedRequest.title, episodeNumber: revisedRequest.episode_number,
+      publicDownloadUrl: revisedRequest.public_download_url, imageUrl: revisedRequest.image_url,
+      trailerSha256: "f".repeat(64), trailerByteCount: revisedRequest.trailer.byte_count,
+    });
+    episodePromotionRepository.upsertPromotionIntent({ request: differentMedia, requestFingerprint: getPromotionRequestFingerprint(differentMedia) });
+    assert.equal(getTrailerReplacementStatus(981903, second.sourceRevision)?.telegram.status, "pending", "another media source cannot supply evidence for this replacement");
     config.trailerCandidateRenderEnabled = false;
     const gated = await invoke(episodesRouter as unknown as Router, "get", "/:episodeId/trailer-replacements/:sourceRevision", new Request({ episodeId: "981903", sourceRevision: second.sourceRevision }, {}));
     assert.equal(gated.statusCode, 503, "replacement status remains behind the default-off candidate gate");

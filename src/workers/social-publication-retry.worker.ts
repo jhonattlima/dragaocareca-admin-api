@@ -1,10 +1,11 @@
+import { canAcquireWork, startPeriodicWorker } from "../runtime/lifecycle";
 import { config } from "../config/env";
 import { processDueSocialPublicationEffects } from "../services/launch-notification.service";
 
-let pollTimer: NodeJS.Timeout | undefined;
 let activeRun: Promise<void> | null = null;
 
 const runOnce = async (): Promise<void> => {
+  if (!canAcquireWork()) return;
   if (activeRun) return activeRun;
   activeRun = (async () => {
     const result = await processDueSocialPublicationEffects();
@@ -15,16 +16,10 @@ const runOnce = async (): Promise<void> => {
   return activeRun;
 };
 
-export const startSocialPublicationRetryWorker = async (): Promise<() => void> => {
+export const startSocialPublicationRetryWorker = async (): Promise<() => Promise<void>> => {
   if (!config.meta.instagramEnabled && !config.meta.facebookReelEnabled) {
     console.log("Social publication retry worker disabled because no Meta destination is enabled");
-    return () => undefined;
+    return async () => undefined;
   }
-  await runOnce();
-  pollTimer = setInterval(() => {
-    void runOnce().catch((error: unknown) => console.error("Social publication retry worker failed", error));
-  }, config.promotion.socialRetryPollIntervalMs);
-  return () => {
-    if (pollTimer) { clearInterval(pollTimer); pollTimer = undefined; }
-  };
+  return startPeriodicWorker("social-publication-retry", config.promotion.socialRetryPollIntervalMs, runOnce);
 };

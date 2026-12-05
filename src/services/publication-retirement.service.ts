@@ -2,7 +2,6 @@ import { episodePublicationRepository } from "../database/repositories/episode-p
 import { episodePromotionRepository } from "../database/repositories/episode-promotion.repository";
 import { youtubeTrailerJobRepository } from "../database/repositories/youtube-trailer-job.repository";
 import type { PublicationEffectProjection } from "../schemas/episode-publication";
-import { PROMOTION_CONTRACT_SOURCE_REVISION } from "../schemas/episode-promotion";
 import { config } from "../config/env";
 
 export type TrailerReplacementDestination = {
@@ -103,10 +102,16 @@ export const getTrailerReplacementStatus = (episodeId: number, sourceRevision: s
   for (const effect of effects) destinations[effect.destination as TrailerReplacementDestination["destination"]] = destinationStatus(effect);
   const replacementSource = episodePublicationRepository.getSource(episodeId, sourceRevision);
   const telegramConfigured = config.promotion.activeOwner === "promotion";
-  const promotionRevision = replacementSource ? `${PROMOTION_CONTRACT_SOURCE_REVISION}:${replacementSource.sha256}` : "";
-  const promotion = telegramConfigured && promotionRevision
-    ? episodePromotionRepository.findPromotionIntent(`episode:${episodeId}`, promotionRevision)
+  const latestPromotion = telegramConfigured
+    ? episodePromotionRepository.findPromotionIntent(`episode:${episodeId}`)
     : null;
+  // The persisted revision includes title/number/URLs as well as media. Do not
+  // reconstruct the obsolete sha-only revision or reuse an older payload's ACKs.
+  const promotion = replacementSource && latestPromotion
+    && latestPromotion.notification.episodeId === episodeId
+    && latestPromotion.notification.sourceSha256 === replacementSource.sha256
+    && latestPromotion.notification.sourceBytes === replacementSource.byteCount
+    ? latestPromotion : null;
   const telegramEffects = promotion?.effects ?? [];
   const telegramDestinations: NonNullable<TrailerReplacementStatus["telegram"]>["destinations"] = {};
   for (const effect of telegramEffects) {

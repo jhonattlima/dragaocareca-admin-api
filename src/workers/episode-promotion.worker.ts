@@ -1,3 +1,4 @@
+import { canAcquireWork, startPeriodicWorker } from "../runtime/lifecycle";
 import { config } from "../config/env";
 import { episodePromotionRepository } from "../database/repositories/episode-promotion.repository";
 import {
@@ -70,6 +71,7 @@ export const runEpisodePromotionRecoveryPass = async (
   let failedNotificationCount = 0;
 
   for (const notificationId of notificationIds) {
+    if (!canAcquireWork()) break;
     if (!repository.findPromotionIntent(notificationId)) continue;
     try {
       const acknowledgement = await dispatchPromotionIntent(notificationId, transport);
@@ -88,10 +90,10 @@ export const runEpisodePromotionRecoveryPass = async (
   };
 };
 
-let pollTimer: NodeJS.Timeout | undefined;
 let activeRun: Promise<void> | null = null;
 
 const runOnce = async (options: EpisodePromotionRecoveryOptions): Promise<void> => {
+  if (!canAcquireWork()) return;
   if (activeRun) return activeRun;
   activeRun = (async () => {
     try {
@@ -116,24 +118,11 @@ const runOnce = async (options: EpisodePromotionRecoveryOptions): Promise<void> 
 
 export const startEpisodePromotionWorker = async (
   options: EpisodePromotionRecoveryOptions = {},
-): Promise<() => void> => {
+): Promise<() => Promise<void>> => {
   if (!privateBotConfigurationIsValid()) {
     console.info("Episode promotion worker disabled because private bot configuration is incomplete or invalid");
-    return () => undefined;
+    return async () => undefined;
   }
 
-  await runOnce(options);
-  if (!pollTimer) {
-    pollTimer = setInterval(() => {
-      void runOnce(options);
-    }, config.promotion.pollIntervalMs);
-    pollTimer.unref();
-  }
-
-  return () => {
-    if (pollTimer) {
-      clearInterval(pollTimer);
-      pollTimer = undefined;
-    }
-  };
+  return startPeriodicWorker("episode-promotion", config.promotion.pollIntervalMs, () => runOnce(options));
 };

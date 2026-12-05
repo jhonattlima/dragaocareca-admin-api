@@ -1,10 +1,11 @@
+import { canAcquireWork, startPeriodicWorker } from "../runtime/lifecycle";
 import { config } from "../config/env";
 import { getYouTubeMetricsSnapshot } from "../services/youtube-metrics.service";
 
-let pollTimer: NodeJS.Timeout | undefined;
 let activeRun: Promise<void> | null = null;
 
 const runOnce = async (): Promise<void> => {
+  if (!canAcquireWork()) return;
   if (activeRun) {
     return activeRun;
   }
@@ -24,20 +25,20 @@ const runOnce = async (): Promise<void> => {
   return activeRun;
 };
 
-export const startYouTubeMetricsWorker = async (): Promise<() => void> => {
+export const startYouTubeMetricsWorker = async (): Promise<() => Promise<void>> => {
   if (!config.youtube.enabled) {
     console.log("YouTube metrics worker disabled because YOUTUBE_METRICS_ENABLED is false");
-    return () => undefined;
+    return async () => undefined;
   }
 
   if (config.youtube.sampleIntervalMs <= 0) {
     console.log("YouTube metrics worker disabled by YOUTUBE_METRICS_SAMPLE_INTERVAL_MS");
-    return () => undefined;
+    return async () => undefined;
   }
 
   if (!config.youtube.clientId || !config.youtube.clientSecret || !config.youtube.refreshToken) {
     console.log("YouTube metrics worker disabled because YouTube credentials are missing");
-    return () => undefined;
+    return async () => undefined;
   }
 
   const logWorkerError = (label: string, error: unknown): void => {
@@ -45,19 +46,5 @@ export const startYouTubeMetricsWorker = async (): Promise<() => void> => {
     console.error(`${label}: ${message}`);
   };
 
-  await runOnce().catch((error: unknown) => {
-    logWorkerError("YouTube metrics worker initial run failed", error);
-  });
-  pollTimer = setInterval(() => {
-    void runOnce().catch((error: unknown) => {
-      logWorkerError("YouTube metrics worker failed", error);
-    });
-  }, config.youtube.sampleIntervalMs);
-
-  return () => {
-    if (pollTimer) {
-      clearInterval(pollTimer);
-      pollTimer = undefined;
-    }
-  };
+  return startPeriodicWorker("youtube-metrics", config.youtube.sampleIntervalMs, runOnce);
 };

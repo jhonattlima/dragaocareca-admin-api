@@ -91,7 +91,7 @@ const episodeInput = (episodeId: number) => ({
 const main = async (): Promise<void> => {
   if (process.argv.includes("--fake-only") === false) throw new Error("Approval verifier requires --fake-only");
   if (process.env.NODE_ENV && process.env.NODE_ENV !== "development") throw new Error("Approval verifier is development-only");
-  const serverSource = await fs.promises.readFile(path.resolve(process.cwd(), "src/server.ts"), "utf8");
+  const serverSource = await fs.promises.readFile(path.resolve(process.cwd(), "src/worker-bootstrap.ts"), "utf8");
   const recoveryImport = serverSource.indexOf("recoverTrailerPromotionJournals");
   const recoveryCall = serverSource.indexOf("await recoverTrailerPromotionJournals()");
   const workerStart = serverSource.indexOf("await startEpisodeArtifactPreparationWorker()");

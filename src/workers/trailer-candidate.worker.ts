@@ -1,3 +1,4 @@
+import { canAcquireWork, startPeriodicWorker } from "../runtime/lifecycle";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -387,11 +388,11 @@ export const processNextTrailerCandidate = async (seams: TrailerCandidateWorkerS
   if (candidate) await processTrailerCandidate(candidate, seams);
 };
 
-let pollTimer: NodeJS.Timeout | undefined;
 let activeRun: Promise<void> | null = null;
 let recoveredAtStartup = false;
 
 const runOnce = async (): Promise<void> => {
+  if (!canAcquireWork()) return;
   if (activeRun) return activeRun;
   activeRun = (async () => {
     try {
@@ -399,6 +400,7 @@ const runOnce = async (): Promise<void> => {
         await recoverTrailerCandidateJobs();
         recoveredAtStartup = true;
       }
+      if (!canAcquireWork()) return;
       await processNextTrailerCandidate();
     } catch (error) {
       console.error("Trailer candidate worker failed", error instanceof Error ? error.message : String(error));
@@ -407,17 +409,8 @@ const runOnce = async (): Promise<void> => {
   return activeRun;
 };
 
-export const startTrailerCandidateWorker = async (): Promise<() => void> => {
-  if (!config.trailerCandidateRenderEnabled) return () => undefined;
+export const startTrailerCandidateWorker = async (): Promise<() => Promise<void>> => {
+  if (!config.trailerCandidateRenderEnabled) return async () => undefined;
   recoveredAtStartup = false;
-  await runOnce();
-  if (!pollTimer) {
-    pollTimer = setInterval(() => { void runOnce(); }, pollIntervalMs);
-    pollTimer.unref();
-  }
-  return () => {
-    if (pollTimer) clearInterval(pollTimer);
-    pollTimer = undefined;
-    recoveredAtStartup = false;
-  };
+  return startPeriodicWorker("trailer-candidate", pollIntervalMs, runOnce);
 };

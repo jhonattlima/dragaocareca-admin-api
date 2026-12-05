@@ -1,3 +1,4 @@
+import { canAcquireWork, startPeriodicWorker } from "../runtime/lifecycle";
 import { config } from "../config/env";
 import {
   initializeYoutubeTrailerJobs,
@@ -10,7 +11,6 @@ type WorkerRunOptions = {
   recoverInterrupted: boolean;
 };
 
-let pollTimer: NodeJS.Timeout | undefined;
 let activeRun: Promise<void> | null = null;
 let recoveredAtStartup = false;
 
@@ -19,10 +19,12 @@ export const runYoutubeTrailerJobWorkerOnce = async ({
   recoverInterrupted,
 }: WorkerRunOptions): Promise<void> => {
   if (recoverInterrupted) await initializeYoutubeTrailerJobs();
+  if (!canAcquireWork()) return;
   await processNextYoutubeTrailerJob({ provider });
 };
 
 const runOnce = async (provider: YoutubeTrailerUploadProvider): Promise<void> => {
+  if (!canAcquireWork()) return;
   if (activeRun) return activeRun;
   activeRun = (async () => {
     try {
@@ -39,19 +41,7 @@ const runOnce = async (provider: YoutubeTrailerUploadProvider): Promise<void> =>
 
 export const startYoutubeTrailerJobWorker = async (
   provider: YoutubeTrailerUploadProvider = createLiveYoutubeTrailerUploadProvider()
-): Promise<() => void> => {
+): Promise<() => Promise<void>> => {
   recoveredAtStartup = false;
-  await runOnce(provider);
-  if (!pollTimer) {
-    pollTimer = setInterval(() => {
-      void runOnce(provider);
-    }, config.youtube.trailerJob.processingPollIntervalMs);
-    pollTimer.unref();
-  }
-  return () => {
-    if (pollTimer) {
-      clearInterval(pollTimer);
-      pollTimer = undefined;
-    }
-  };
+  return startPeriodicWorker("youtube-trailer-job", config.youtube.trailerJob.processingPollIntervalMs, () => runOnce(provider));
 };

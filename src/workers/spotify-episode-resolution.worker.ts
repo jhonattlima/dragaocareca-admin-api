@@ -1,9 +1,11 @@
+import { canAcquireWork, registerWorker, unregisterWorker } from "../runtime/lifecycle";
 import { randomUUID } from "node:crypto";
 import { config } from "../config/env";
 import { episodeRepository } from "../database/repositories/episode.repository";
 import { createSpotifyEpisodeProvider, reconcileSpotifyEpisodeIds, resolveEpisodeSpotifyId, type SpotifyEpisodeProvider } from "../services/spotify-episode-resolver.service";
 import { setSpotifyResolutionWakeListener } from "./spotify-episode-resolution.signal";
 
+let stopped = false;
 let timer: NodeJS.Timeout | undefined;
 let active: Promise<void> | null = null;
 const retryDelayMs = 5 * 60 * 1000;
@@ -26,6 +28,7 @@ const runFullScan = async (): Promise<void> => {
 };
 
 const runOnce = async (): Promise<void> => {
+  if (stopped || !canAcquireWork()) return;
   if (active) return active;
   active = (async () => {
     const recovered = episodeRepository.recoverSpotifyResolutionJobs();
@@ -33,6 +36,7 @@ const runOnce = async (): Promise<void> => {
     await runFullScan();
     const due = episodeRepository.getDueSpotifyResolutionJobs();
     for (const job of due) {
+      if (stopped || !canAcquireWork()) break;
       if (!episodeRepository.claimSpotifyResolutionJob(job.episodeId)) continue;
       try {
         const result = await resolveEpisodeSpotifyId(job.episodeId);
@@ -49,7 +53,7 @@ const runOnce = async (): Promise<void> => {
 };
 
 const scheduleNextPass = (): void => {
-  if (timer || !episodeRepository.hasActiveSpotifyResolutionJobs()) return;
+  if (stopped || !canAcquireWork() || timer || !episodeRepository.hasActiveSpotifyResolutionJobs()) return;
   timer = setTimeout(() => {
     timer = undefined;
     void runOnce()
@@ -59,6 +63,7 @@ const scheduleNextPass = (): void => {
 };
 
 const wake = (): void => {
+  if (stopped || !canAcquireWork()) return;
   if (timer) {
     clearTimeout(timer);
     timer = undefined;
@@ -68,19 +73,25 @@ const wake = (): void => {
     .finally(scheduleNextPass);
 };
 
-export const startSpotifyEpisodeResolutionWorker = async (): Promise<() => void> => {
+export const startSpotifyEpisodeResolutionWorker = async (): Promise<() => Promise<void>> => {
   if (!config.spotify.episodeResolver.enabled) {
     console.info("Spotify episode resolution worker disabled by SPOTIFY_EPISODE_RESOLVER_ENABLED=false");
-    return () => undefined;
+    return async () => undefined;
   }
+  stopped = false;
+  const stop = async (): Promise<void> => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+    timer = undefined;
+    setSpotifyResolutionWakeListener(undefined);
+    await active;
+    unregisterWorker("spotify-episode-resolution");
+  };
+  registerWorker("spotify-episode-resolution", stop);
   const queued = episodeRepository.enqueueMissingSpotifyResolutions();
   if (queued) console.info("Spotify episode resolution backfill queued", { queued });
   setSpotifyResolutionWakeListener(wake);
   await runOnce();
   scheduleNextPass();
-  return () => {
-    if (timer) clearTimeout(timer);
-    timer = undefined;
-    setSpotifyResolutionWakeListener(undefined);
-  };
+  return stop;
 };

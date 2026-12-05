@@ -215,6 +215,7 @@ const episodeCreateBody = (episodeId: number): Record<string, unknown> => ({
   episodeId,
   title: "Candidate fixture episode",
   summary: "",
+  youtube: "https://www.youtube.com/watch?v=fixture0001",
   pubDate: "2026-01-01T00:00:00.000Z",
   explicit: "no",
   authors: [], guests: [], tags: [], citations: [],
@@ -490,7 +491,8 @@ const main = async (): Promise<void> => {
     await fs.promises.copyFile(fixtureMedia.cover, mediaLayout.getEpisodeMediaStagingPath(routeEpisodeId, "cover"));
     await fs.promises.appendFile(mediaLayout.getEpisodeMediaStagingPath(routeEpisodeId, "cover"), Buffer.from("changed after snapshot"));
     await candidateWorker.processTrailerCandidate(staleCandidate as NonNullable<typeof staleCandidate>, { availableBytes: async () => 20 * 1024 ** 3 });
-    assert.equal(trailerCandidateRepository.findById(staleResult.candidate.candidateId)?.status, "stale", "mutable source changes must invalidate review readiness");
+    const staleAfterRender = trailerCandidateRepository.findById(staleResult.candidate.candidateId);
+    assert.equal(staleAfterRender?.status, "stale", `mutable source changes must invalidate review readiness: ${staleAfterRender?.errorMessage ?? "no render error"}`);
 
     const stableMedia = await createSyntheticMedia(path.join(fixture.root), "green", 550);
     await fs.promises.copyFile(stableMedia.cover, mediaLayout.getEpisodeMediaStagingPath(routeEpisodeId, "cover"));

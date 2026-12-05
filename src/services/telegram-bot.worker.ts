@@ -1,3 +1,4 @@
+import { canAcquireWork, registerWorker, unregisterWorker } from "../runtime/lifecycle";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import fs from "node:fs/promises";
@@ -323,6 +324,7 @@ const pollOnce = async (): Promise<void> => {
   });
 
   for (const update of response.result) {
+    if (!polling || !canAcquireWork()) break;
     lastUpdateId = Math.max(lastUpdateId, update.update_id);
     if (update.message) {
       await handleText(update.message);
@@ -356,54 +358,41 @@ const canStartPolling = async (): Promise<TelegramPollingProbeResult> => {
   }
 };
 
-export const startTelegramBotWorker = async (): Promise<() => void> => {
-  if (!config.telegram.botToken) {
-    console.log("Telegram bot worker disabled because TELEGRAM_BOT_TOKEN is missing");
-    return () => undefined;
-  }
-
-  if (polling) {
-    return () => undefined;
-  }
-
-  const pollingAvailable = await canStartPolling().catch((error) => {
-    console.error("Telegram bot worker startup probe failed", error);
-    return "transient" as const;
-  });
-
-  if (pollingAvailable === "conflict") {
-    console.warn("Telegram bot worker not started because another polling instance is already active");
-    return () => undefined;
-  }
-
-  polling = true;
-  retryDelayMs = pollingAvailable === "transient" ? 5000 : 2000;
-  void (async () => {
-    while (polling) {
+export const startTelegramBotWorker = async (): Promise<() => Promise<void>> => {
+  if (!config.telegram.botToken || polling) return async () => undefined;
+  let stopped = false;
+  let wakeRetry: (() => void) | undefined;
+  let active: Promise<void> | undefined;
+  const stop = async (): Promise<void> => {
+    stopped = true;
+    polling = false;
+    wakeRetry?.();
+    await active;
+    unregisterWorker("telegram-bot");
+  };
+  registerWorker("telegram-bot", stop);
+  active = (async () => {
+    const available = await canStartPolling().catch(() => "transient" as const);
+    if (stopped || !canAcquireWork() || available === "conflict") return;
+    polling = true;
+    retryDelayMs = available === "transient" ? 5000 : 2000;
+    while (polling && !stopped && canAcquireWork()) {
       try {
         await pollOnce();
         retryDelayMs = 2000;
       } catch (error) {
         const telegramError = error as TelegramApiError;
-        if (telegramError.status === 409 || String(telegramError.message || "").includes("Conflict: terminated by other getUpdates request")) {
-          console.warn("Telegram bot worker stopped because another polling instance is already running");
-          polling = false;
-          break;
-        }
-
-        if (isTransientNetworkError(error)) {
-          logTransientTelegramIssue("polling", error, retryDelayMs);
-        } else {
-          console.error("Telegram bot worker failed", error);
-        }
-
-        await sleep(retryDelayMs);
+        if (telegramError.status === 409) { polling = false; break; }
+        if (stopped || !canAcquireWork()) break;
+        if (isTransientNetworkError(error)) logTransientTelegramIssue("polling", error, retryDelayMs);
+        else console.error("Telegram bot worker failed", error);
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(() => { wakeRetry = undefined; resolve(); }, retryDelayMs);
+          wakeRetry = () => { clearTimeout(timer); wakeRetry = undefined; resolve(); };
+        });
         retryDelayMs = Math.min(Math.floor(retryDelayMs * 2), 60000);
       }
     }
-  })();
-
-  return () => {
-    polling = false;
-  };
+  })().catch((error: unknown) => { console.error("Telegram bot worker failed", error); });
+  return stop;
 };

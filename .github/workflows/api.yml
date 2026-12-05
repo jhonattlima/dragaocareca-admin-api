@@ -1,0 +1,148 @@
+name: API da Guilda
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      verify_aligner:
+        description: Verificar também o target independente caption-aligner
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+        id: build
+      - name: Ferramentas dos fixtures de áudio e vídeo
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Runtime e filas duráveis
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node scripts/verify-ci.cjs runtime
+      - name: Catálogo, feed e arquivos
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node scripts/verify-ci.cjs catalog
+      - name: Transcrição, resumo e candidatos (providers falsos)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node scripts/verify-ci.cjs editorial
+      - name: Publicação e integrações (providers falsos)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node scripts/verify-ci.cjs publication
+      - name: Guilda, autenticação, jogos e consolidação
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node scripts/verify-ci.cjs guild
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: api-verifier-logs
+          path: .ci-logs/*.log
+          include-hidden-files: true
+          retention-days: 7
+
+  image:
+    needs: verify
+    # PR-only diagnostic: keep validating the image if another verifier exposes a
+    # baseline failure. The failed verify job still blocks this workflow overall.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: api
+          load: true
+          push: false
+          tags: dc-api:ci
+          build-args: RELEASE_SHA=${{ github.event.pull_request.head.sha || github.sha }}
+          cache-from: type=gha,scope=api-ci
+          cache-to: type=gha,mode=max,scope=api-ci
+      - name: HTTP e worker isolados, volumes efêmeros, sem providers e sem portas publicadas
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'docker logs dc-api-http || true; docker logs dc-api-worker || true; docker logs dc-api-compatible || true; docker rm -f dc-api-http dc-api-worker dc-api-compatible >/dev/null 2>&1 || true' EXIT
+          common=(--network none --read-only --tmpfs /tmp:rw,noexec,nosuid --tmpfs /app/data:rw,noexec,nosuid,uid=1000,gid=1000,mode=0700
+            -e NODE_ENV=production -e SQLITE_PATH=/app/data/fixture.sqlite -e SQLITE_RESET=false
+            -e FEED_BASE_LINK=https://example.test -e FEED_AUDIO_BASE=https://example.test/media/
+            -e FEED_IMAGE_BASE=https://example.test/media/ -e FEED_TITLE=Fixture
+            -e FEED_DESCRIPTION=Fixture -e FEED_SITE=https://example.test
+            -e DISABLE_BACKGROUND_WORKERS=true)
+          docker run -d --name dc-api-http "${common[@]}" -e RUNTIME_ROLE=http -e ENABLE_TELEGRAM_WORKERS=true -e ENABLE_METRICS_WORKERS=true dc-api:ci
+          docker run -d --name dc-api-worker "${common[@]}" -e RUNTIME_ROLE=worker dc-api:ci node dist/worker.js
+          docker run -d --name dc-api-compatible "${common[@]}" dc-api:ci
+          for container in dc-api-http dc-api-worker dc-api-compatible; do
+            for attempt in $(seq 1 40); do
+              state=$(docker inspect -f '{{.State.Health.Status}}' "$container")
+              if [ "$state" = healthy ]; then break; fi
+              sleep 2
+            done
+            test "$(docker inspect -f '{{.State.Health.Status}}' "$container")" = healthy
+          done
+          docker exec -e EXPECTED_SHA="$EXPECTED_SHA" dc-api-http node -e "fetch('http://127.0.0.1:3000/ready').then(r=>r.json()).then(s=>{if(s.release.commit!==process.env.EXPECTED_SHA||s.release.role!=='http'||s.release.workers!==0)process.exit(1)})"
+          docker exec -e EXPECTED_SHA="$EXPECTED_SHA" dc-api-worker node -e "const s=JSON.parse(require('fs').readFileSync('/tmp/dragaocareca-worker-health.json'));if(s.release.commit!==process.env.EXPECTED_SHA||s.release.role!=='worker')process.exit(1)"
+          docker exec dc-api-compatible node -e "fetch('http://127.0.0.1:3000/ready').then(r=>r.json()).then(s=>{if(s.release.role!=='combined'||s.release.workers<3)process.exit(1)})"
+          docker stop -t 100 dc-api-http dc-api-worker dc-api-compatible
+          test "$(docker inspect -f '{{.State.ExitCode}}' dc-api-http)" = 0
+          test "$(docker inspect -f '{{.State.ExitCode}}' dc-api-worker)" = 0
+          test "$(docker inspect -f '{{.State.ExitCode}}' dc-api-compatible)" = 0
+
+  aligner-changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      changed: ${{ steps.paths.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          REQUESTED: ${{ inputs.verify_aligner || false }}
+        run: |
+          set -euo pipefail
+          changed=false
+          if [ "$REQUESTED" = true ]; then
+            changed=true
+          elif [ -n "$BASE" ] && git diff --name-only "$BASE" "$HEAD" -- requirements-trailer-captions.txt scripts/whisperx_align.py scripts/trailer_caption_aligner_server.py | grep -q .; then
+            changed=true
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+  caption-aligner:
+    needs: [verify, aligner-changes]
+    if: needs.aligner-changes.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: caption-aligner
+          push: false
+          cache-from: type=gha,scope=caption-aligner-ci
+          cache-to: type=gha,mode=max,scope=caption-aligner-ci

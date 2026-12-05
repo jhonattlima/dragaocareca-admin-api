@@ -1,17 +1,8 @@
+import { startPeriodicWorker } from "../runtime/lifecycle";
 import { getDb } from "../database/sqlite";
 import { reconcileGuildXpAchievements } from "../guild/xp-achievements";
 
-let timer: NodeJS.Timeout | undefined;
-export function startGuildXpAchievementWorker() {
-  if (timer) return;
-  const run = () => {
-    try {
-      reconcileGuildXpAchievements(getDb());
-    } catch (error) {
-      console.error("Guild XP achievement reconciliation failed", error);
-    }
-  };
-  run();
-  timer = setInterval(run, 60_000);
-  timer.unref();
-}
+export const startGuildXpAchievementWorker = () => startPeriodicWorker(
+  "guild-xp-achievements", 60_000,
+  async () => { reconcileGuildXpAchievements(getDb()); },
+);
