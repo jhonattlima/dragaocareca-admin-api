@@ -58,6 +58,9 @@ jobs:
 
   image:
     needs: verify
+    # PR-only diagnostic: keep validating the image if another verifier exposes a
+    # baseline failure. The failed verify job still blocks this workflow overall.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

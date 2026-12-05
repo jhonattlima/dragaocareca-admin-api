@@ -32,6 +32,7 @@ for (const [group, names] of Object.entries(groups)) {
       MEDIA_BACKUP_ROOT: path.join(fixture, "backups"), GUILD_STORAGE_ROOT: path.join(fixture, "guild"),
       FEED_BASE_LINK: "https://example.test", FEED_AUDIO_BASE: "https://example.test/media/episodes/", FEED_IMAGE_BASE: "https://example.test/media/images/",
       FEED_TITLE: "Fixture", FEED_DESCRIPTION: "Fixture", FEED_SITE: "https://example.test",
+      GOOGLE_CLIENT_ID: "offline-google-client", JWT_SECRET: "offline-jwt-fixture-secret-not-for-production",
       SPOTIFY_EPISODE_CLIENT_ID: "offline", SPOTIFY_EPISODE_CLIENT_SECRET: "offline", SPOTIFY_EPISODE_SHOW_ID: "offline",
       GUILD_ALLOWED_ORIGINS: "https://guilda-v2.76.13.229.58.nip.io", DISABLE_BACKGROUND_WORKERS: "true",
       OFFLINE_NETWORK_LOG: denial,

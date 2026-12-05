@@ -215,6 +215,7 @@ const episodeCreateBody = (episodeId: number): Record<string, unknown> => ({
   episodeId,
   title: "Candidate fixture episode",
   summary: "",
+  youtube: "https://www.youtube.com/watch?v=fixture0001",
   pubDate: "2026-01-01T00:00:00.000Z",
   explicit: "no",
   authors: [], guests: [], tags: [], citations: [],
