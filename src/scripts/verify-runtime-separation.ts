@@ -35,9 +35,9 @@ async function main() {
     for (let i = 0; i < 200; i++) { if (predicate()) return; await delay(50); }
     throw new Error(`Runtime did not become ready: ${output()}`);
   };
-  const stop = async (child: ChildProcess) => {
+  const stop = async (child: ChildProcess, signal: "SIGTERM" | "SIGINT" = "SIGTERM") => {
     const exited = once(child, "exit");
-    child.kill("SIGTERM");
+    child.kill(signal);
     const [code] = await exited;
     if (process.platform !== "win32") assert.equal(code, 0, "SIGTERM must drain and exit cleanly");
   };
@@ -59,6 +59,9 @@ async function main() {
     assert.equal(health.release.commit, env.RELEASE_SHA);
     assert.equal(fs.existsSync(env.OFFLINE_NETWORK_LOG), false, http.output());
     await stop(http.child);
+    const interrupt = launch("server.js", { RUNTIME_ROLE: "http", PORT: "0" });
+    await until(() => /"port":\d+/.test(interrupt.output()), interrupt.output);
+    await stop(interrupt.child, "SIGINT");
 
     // If worker.js tried to bind the public HTTP port, it would fail with EADDRINUSE.
     heldPort = net.createServer();

@@ -423,7 +423,7 @@ const verifyAuthentication = async (): Promise<void> => {
       const response = await invokeRoute(routePath, method, { episodeId: String(fixtureEpisodeId), jobId: "missing" }, body);
       assert.equal(response.statusCode, 401);
       assert.equal(response.getHeader("cache-control"), "no-store");
-      assert.deepEqual(response.jsonBody, { message: "Missing Bearer token" });
+      assert.deepEqual(response.jsonBody, { code: "authentication_required", message: "Missing Bearer token" });
     }
   } finally {
     config.auth.bypassInDev = originalBypass;

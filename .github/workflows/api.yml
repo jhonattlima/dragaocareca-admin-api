@@ -30,23 +30,30 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+        id: build
       - name: Ferramentas dos fixtures de áudio e vídeo
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Runtime e filas duráveis
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node scripts/verify-ci.cjs runtime
       - name: Catálogo, feed e arquivos
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node scripts/verify-ci.cjs catalog
       - name: Transcrição, resumo e candidatos (providers falsos)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node scripts/verify-ci.cjs editorial
       - name: Publicação e integrações (providers falsos)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node scripts/verify-ci.cjs publication
       - name: Guilda, autenticação, jogos e consolidação
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node scripts/verify-ci.cjs guild
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: api-verifier-logs
           path: .ci-logs/*.log
+          include-hidden-files: true
           retention-days: 7
 
   image:

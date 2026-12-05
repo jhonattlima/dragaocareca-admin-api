@@ -20,6 +20,7 @@ if ([".env", ".env.dev", ".env.production"].some((name) => fs.existsSync(path.jo
 }
 const logDir = path.join(root, ".ci-logs");
 fs.mkdirSync(logDir, { recursive: true });
+let failed = false;
 for (const [group, names] of Object.entries(groups)) {
   if (selected !== "all" && selected !== group) continue;
   for (const name of names) {
@@ -53,7 +54,8 @@ for (const [group, names] of Object.entries(groups)) {
     if (result.status !== 0 || blocked) {
       console.error(log);
       if (blocked) console.error("Live network was attempted; verifier is not offline.");
-      process.exit(1);
+      failed = true;
     }
   }
 }
+process.exitCode = failed ? 1 : 0;
