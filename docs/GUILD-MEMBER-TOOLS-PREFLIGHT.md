@@ -1,5 +1,13 @@
 # Vinculação de contas e notificações: preflight para o operador
 
+Adição local de 08/12/2026: o migrador também inclui
+`010-guild-december-characters`, depois da009, para vincular Seyffert e Kandrik
+aos IDs públicos atuais confirmados. É uma transação explícita, com rollback
+em conflito e preservação de fotos customizadas/XP/apoio. Contas ausentes são
+relatadas em `missing` e não são criadas por essa migração. Rever `assigned` e
+`missing` no ensaio; o vínculo pode ser feito pelo admin em um banco novo.
+API, V2 e Colyseus precisam conhecer os dois novos IDs no rollout coordenado.
+
 Revisão local de 07/12/2026, baseada na API `a0b91c0` e no consumidor V2
 `3d003cb`. Essas refs identificam código consultado, **não comprovam deploy**.
 Nenhuma conta real foi vinculada, nenhum push foi entregue e nenhum comando
@@ -82,7 +90,7 @@ sequência exata conforme a política do deploy antes de tocar a VPS.
    node dist/scripts/migrate-guild.js --database /CAMINHO_ABSOLUTO/copia-isolada.sqlite
    ```
 
-   `--apply` considera as migrações `001` a `009` em ordem; não é um comando
+   `--apply` considera as migrações `001` a `010` em ordem; não é um comando
    exclusivo de merge. A `009` cria histórico de vinculações e regras/prêmios de
    XP, além das atribuições de personagens de dezembro previstas no código.
    Rever esses efeitos e os checksums antes de qualquer aplicação real. Repetir

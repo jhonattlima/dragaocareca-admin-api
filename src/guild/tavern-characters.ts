@@ -37,4 +37,6 @@ export const tavernCharacterIds = [
   "dairiki",
   "papaco",
   "odac",
+  "seyffert",
+  "kandrik",
 ] as const;

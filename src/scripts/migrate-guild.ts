@@ -1,4 +1,5 @@
 import {migrateGuildMemberTools, guildMemberToolsReady, GUILD_MEMBER_TOOLS_VERSION} from "../database/migrations/guild-member-tools";
+import {migrateGuildDecemberCharacters, guildDecemberCharactersReady, GUILD_DECEMBER_CHARACTERS_VERSION} from "../database/migrations/guild-december-characters";
 import {
   migrateGuildLegacyTop5,
   guildLegacyTop5Ready,
@@ -84,9 +85,11 @@ if (!valid) {
               consolidation: migrateGuildConsolidation(db),
               legacyTop5: migrateGuildLegacyTop5(db),
               memberTools: migrateGuildMemberTools(db),
+              decemberCharacters: migrateGuildDecemberCharacters(db),
             }
           : {
               dryRun: true,
+              decemberCharacters: {ready:guildDecemberCharactersReady(db),version:GUILD_DECEMBER_CHARACTERS_VERSION},
               memberTools: {ready:guildMemberToolsReady(db),version:GUILD_MEMBER_TOOLS_VERSION},
               legacyTop5: {
                 ready: guildLegacyTop5Ready(db),
