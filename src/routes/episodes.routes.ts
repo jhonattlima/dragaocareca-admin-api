@@ -265,6 +265,8 @@ const trailerVideoDraftId = (req: Request): string | undefined => {
   return Array.isArray(value) ? value[0] : value;
 };
 
+const isNewEpisodeOperation = (req: Request): boolean => req.headers["x-episode-operation"] === "create";
+
 const moveFile = async (sourcePath: string, targetPath: string): Promise<void> => {
   await fs.promises.rm(targetPath, { force: true }).catch(() => undefined);
   await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
@@ -356,6 +358,13 @@ const makeUploadRoute = (pathSuffix: string, spec: UploadSpec) => {
     const episodeId = Number(req.params.episodeId);
     if (!Number.isInteger(episodeId) || episodeId <= 0) {
       res.status(400).json({ message: "Invalid episodeId" });
+      return;
+    }
+    const existingEpisode = episodeRepository.findByEpisodeId(episodeId);
+    if (isNewEpisodeOperation(req) && existingEpisode && !existingEpisode.isDraft) {
+      res.status(409).json({
+        message: "This internal episode ID was already saved. Reload the form so a new ID can be assigned before uploading.",
+      });
       return;
     }
     const reserveNewEpisode = async (): Promise<void> => {
@@ -625,6 +634,12 @@ episodesRouter.post("/:episodeId/trailer-video", requireAuth, (req, res, next) =
     return;
   }
   const currentEpisode = episodeRepository.findByEpisodeId(episodeId);
+  if (isNewEpisodeOperation(req) && currentEpisode && !currentEpisode.isDraft) {
+    res.status(409).json({
+      message: "This internal episode ID was already saved. Reload the form so a new ID can be assigned before uploading.",
+    });
+    return;
+  }
   const draftId = trailerVideoDraftId(req);
   if (!currentEpisode || currentEpisode.isDraft) {
     const checked = checkTrailerVideoDraft(draftId, episodeId, req.user?.email ?? "", { allowStaged: true });
