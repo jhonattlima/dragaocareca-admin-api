@@ -18,6 +18,7 @@ services:
     environment:
       NODE_ENV: production
       RUNTIME_ROLE: combined
+      DISABLE_BACKGROUND_WORKERS: ${ADMIN_API_DISABLE_BACKGROUND_WORKERS:-false}
       PORT: "3000"
       API_WORKER_HEALTH_FILE: /var/lib/dragaocareca/worker-health.json
       SQLITE_PATH: /app/data/database/dragaocareca-admin.sqlite
@@ -30,7 +31,10 @@ services:
       - ${ADMIN_API_RUNTIME_ROOT:?Set the persistent API runtime root}:/var/lib/dragaocareca
     ports:
       - "${ADMIN_API_HTTP_PORT:-13000}:3000"
-    networks: [admin-api]
+    networks:
+      admin-api:
+        aliases:
+          - ${ADMIN_API_NETWORK_ALIAS:-api-candidate}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 10s
@@ -45,4 +49,5 @@ services:
 
 networks:
   admin-api:
-    name: dragaocareca_admin_api
+    name: ${ADMIN_API_NETWORK_NAME:-dragaocareca_private}
+    external: true

@@ -10,6 +10,11 @@ never committed. `dist/worker.js` remains available for isolated CI smoke
 testing, but must not be started alongside this compose until a separately
 planned worker migration prevents duplicate job acquisition.
 
+The blue-green adapter starts a candidate with background workers disabled,
+smoke-tests it, then stops the legacy combined container and promotes the
+candidate as the sole `api` alias on the private Caddy network before enabling
+workers. This prevents two combined runtimes from acquiring the same jobs.
+
 Validate configuration without starting services:
 
 ```bash
