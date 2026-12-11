@@ -100,7 +100,7 @@ jobs:
           set -Eeuo pipefail
           if [[ "$VPS_SSH_KEY" == *"BEGIN "* ]]; then printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > "$RUNNER_TEMP/vps.key"; else printf '%s' "$VPS_SSH_KEY" | base64 --decode > "$RUNNER_TEMP/vps.key"; fi
           chmod 600 "$RUNNER_TEMP/vps.key"; install -m 600 <(printf '%s\n' "$VPS_KNOWN_HOSTS") "$RUNNER_TEMP/known_hosts"
-          ssh_args=(-o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -i "$RUNNER_TEMP/vps.key")
+          ssh_args=(-o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o ConnectTimeout=20 -o ConnectionAttempts=3 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -i "$RUNNER_TEMP/vps.key")
           ssh "${ssh_args[@]}" "$VPS_USER@$VPS_HOST" 'mkdir -p /srv/dragaocareca/admin-api-standalone'
           scp "${ssh_args[@]}" ops/deploy-admin-api-bluegreen.sh ops/docker-compose.admin-api.yml "$VPS_USER@$VPS_HOST:/srv/dragaocareca/admin-api-standalone/"
           {
@@ -138,7 +138,7 @@ jobs:
           set -Eeuo pipefail
           if [[ "$VPS_SSH_KEY" == *"BEGIN "* ]]; then printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > "$RUNNER_TEMP/vps.key"; else printf '%s' "$VPS_SSH_KEY" | base64 --decode > "$RUNNER_TEMP/vps.key"; fi
           chmod 600 "$RUNNER_TEMP/vps.key"; install -m 600 <(printf '%s\n' "$VPS_KNOWN_HOSTS") "$RUNNER_TEMP/known_hosts"
-          ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -i "$RUNNER_TEMP/vps.key" "$VPS_USER@$VPS_HOST" 'ADMIN_API_RUNTIME_DIR=/srv/dragaocareca/admin-api-standalone bash /srv/dragaocareca/admin-api-standalone/deploy-admin-api-bluegreen.sh --smoke'
+          ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o ConnectTimeout=20 -o ConnectionAttempts=3 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -i "$RUNNER_TEMP/vps.key" "$VPS_USER@$VPS_HOST" 'ADMIN_API_RUNTIME_DIR=/srv/dragaocareca/admin-api-standalone bash /srv/dragaocareca/admin-api-standalone/deploy-admin-api-bluegreen.sh --smoke'
 
   promote-admin-api:
     name: Promote combined Admin API
@@ -157,4 +157,4 @@ jobs:
           set -Eeuo pipefail
           if [[ "$VPS_SSH_KEY" == *"BEGIN "* ]]; then printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > "$RUNNER_TEMP/vps.key"; else printf '%s' "$VPS_SSH_KEY" | base64 --decode > "$RUNNER_TEMP/vps.key"; fi
           chmod 600 "$RUNNER_TEMP/vps.key"; install -m 600 <(printf '%s\n' "$VPS_KNOWN_HOSTS") "$RUNNER_TEMP/known_hosts"
-          ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -i "$RUNNER_TEMP/vps.key" "$VPS_USER@$VPS_HOST" 'ADMIN_API_RUNTIME_DIR=/srv/dragaocareca/admin-api-standalone bash /srv/dragaocareca/admin-api-standalone/deploy-admin-api-bluegreen.sh --promote'
+          ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o ConnectTimeout=20 -o ConnectionAttempts=3 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -i "$RUNNER_TEMP/vps.key" "$VPS_USER@$VPS_HOST" 'ADMIN_API_RUNTIME_DIR=/srv/dragaocareca/admin-api-standalone bash /srv/dragaocareca/admin-api-standalone/deploy-admin-api-bluegreen.sh --promote'
