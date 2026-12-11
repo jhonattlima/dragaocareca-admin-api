@@ -8,7 +8,6 @@ import { trailerCandidateRepository, type TrailerCandidateRow, type TrailerCandi
 import { acquireTrailerCandidateFileUse, cleanupTrailerCandidateFiles } from "../services/trailer-candidate-file-cleanup.service";
 import { transcribeTrailerAudioSnapshot, type TrailerTranscriptionSegment } from "../services/episode-transcription.service";
 import {
-  alignTrailerTranscript,
   evaluateTrailerCaptionQuality,
   type TrailerCaptionCalibration,
   type TrailerCaptionCapacityEvidence,
@@ -245,12 +244,20 @@ const processTrailerCandidateInternal = async (
               reason: "aligned" as const,
               audioSha256: input.candidate.audioSha256,
               transcriptSha256: input.candidate.trailerTranscriptSha256 ?? undefined,
+              alignerVersion: undefined,
+              modelId: undefined,
+              modelRevision: undefined,
+              modelSha256: undefined,
               profileId: input.candidate.profileId,
               profileRevision: input.candidate.profileRevision,
               words: workerTranscriptSegments,
             };
           }
-          return alignTrailerTranscript(input);
+          // New candidates must use timestamped cues returned by the persistent
+          // speech worker. If a worker result has no cues, fail closed to the
+          // validated waveform branch instead of invoking the retired local
+          // aligner runtime.
+          return { status: "unavailable" as const, reason: "aligner_unavailable" as const };
         });
         if (!trailerCandidateRepository.updateCaptionState(candidate.candidateId, captionRevision, {
           ...captionState,

@@ -27,6 +27,7 @@
     "verify:trailer-caption-quality": "npm run build && NODE_ENV=development FEED_BASE_LINK=https://example.test FEED_AUDIO_BASE=https://example.test FEED_IMAGE_BASE=https://example.test FEED_TITLE=test FEED_DESCRIPTION=test FEED_SITE=https://example.test node dist/scripts/verify-trailer-caption-quality.js --fixtures-only",
     "verify:trailer-candidate-approval": "npm run build && NODE_ENV=development DISABLE_BACKGROUND_WORKERS=true node dist/scripts/verify-trailer-candidate-approval.js --fake-only",
     "verify:trailer-candidate-review": "npm run build && NODE_ENV=development DISABLE_BACKGROUND_WORKERS=true node dist/scripts/verify-trailer-candidate-review.js --fake-only",
+    "verify:trailer-candidate-captions": "npm run build && NODE_ENV=development DISABLE_BACKGROUND_WORKERS=true node dist/scripts/verify-trailer-candidate-captions.js --fake-only",
     "verify:trailer-candidate-lifecycle": "npm run build && NODE_ENV=development DISABLE_BACKGROUND_WORKERS=true node dist/scripts/verify-trailer-candidate-lifecycle.js",
     "verify:trailer-candidate-release": "npm run build && NODE_ENV=development DISABLE_BACKGROUND_WORKERS=true node dist/scripts/verify-trailer-candidate-release.js",
     "verify:episode-hashtag-authoring:full": "npm run build && NODE_ENV=development DISABLE_BACKGROUND_WORKERS=true node dist/scripts/verify-episode-hashtag-authoring.js",
