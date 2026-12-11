@@ -79,7 +79,7 @@ jobs:
           push-to-registry: true
 
   smoke-api:
-    name: Smoke test Admin API HTTP
+    name: Smoke test published image - HTTP runtime
     needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -107,7 +107,7 @@ jobs:
           test "$(docker inspect -f '{{.State.Health.Status}}' admin-api-http)" = healthy
 
   smoke-worker:
-    name: Smoke test Admin API worker
+    name: Smoke test published image - worker entrypoint
     needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -178,7 +178,7 @@ jobs:
           } | ssh "${ssh_args[@]}" "$VPS_USER@$VPS_HOST" 'read -r GHCR_READ_TOKEN; export GHCR_READ_TOKEN GITHUB_REPOSITORY_OWNER=jhonattlima GITHUB_SHA=${{ github.sha }}; bash -s'
 
   smoke-admin-api-candidate:
-    name: Smoke test Admin API candidate
+    name: Smoke test VPS candidate - combined runtime
     needs: deploy-admin-api
     runs-on: ubuntu-latest
     timeout-minutes: 10
