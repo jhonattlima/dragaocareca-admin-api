@@ -15,6 +15,19 @@ smoke-tests it, then stops the legacy combined container and promotes the
 candidate as the sole `api` alias on the private Caddy network before enabling
 workers. This prevents two combined runtimes from acquiring the same jobs.
 
+## Independent CI/CD
+
+`.github/workflows/admin-api-release.yml` is owned by this repository. It does
+not read or invoke `dragaocareca-deploy`. The workflow publishes its own
+immutable GHCR image, transfers only the Compose file and deploy adapter to
+`/srv/dragaocareca/admin-api-standalone`, and performs the candidate smoke and
+promotion over SSH. The VPS connection uses the production environment secrets
+`VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, and `VPS_KNOWN_HOSTS`; registry access
+uses the ephemeral `github.token`, so no legacy `GHCR_READ_TOKEN` is required.
+
+SSH deploy steps use bounded connection timeouts, retries, and keep-alives to
+avoid treating a transient VPS/network outage as an unbounded deployment hang.
+
 Validate configuration without starting services:
 
 ```bash
