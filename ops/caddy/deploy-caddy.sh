@@ -8,6 +8,24 @@ CURRENT_CONTAINER=dragaocareca-caddy-caddy-1
 
 die() { echo "admin-api caddy: $*" >&2; exit 1; }
 
+wait_for_healthy() {
+  local status attempt
+  for attempt in {1..24}; do
+    status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$CURRENT_CONTAINER")" || die "could not inspect the Caddy container"
+    case "$status" in
+      healthy) return 0 ;;
+      unhealthy)
+        docker logs --tail 50 "$CURRENT_CONTAINER" >&2 || true
+        die "Caddy health check reported unhealthy"
+        ;;
+      starting) sleep 5 ;;
+      *) die "unexpected Caddy health state: $status" ;;
+    esac
+  done
+  docker logs --tail 50 "$CURRENT_CONTAINER" >&2 || true
+  die "Caddy did not become healthy within 120 seconds"
+}
+
 [[ -f "$ROOT/Caddyfile.production" ]] || die "missing $ROOT/Caddyfile.production"
 [[ -f "$ROOT/docker-compose.caddy.yml" ]] || die "missing $ROOT/docker-compose.caddy.yml"
 
@@ -31,7 +49,7 @@ case "${1:-}" in
     }
     trap rollback_on_failure EXIT
     "${COMPOSE[@]}" up -d --no-deps caddy
-    docker inspect --format '{{.State.Health.Status}}' "$CURRENT_CONTAINER" | grep -qx healthy || die "Caddy container is not healthy"
+    wait_for_healthy
     curl --fail --silent --show-error --max-time 15 https://dragaocareca.com/ -o /dev/null || die "HTTPS smoke failed for site"
     curl --fail --silent --show-error --max-time 15 https://www.dragaocareca.com/ -o /dev/null || die "HTTPS smoke failed for www site"
     curl --fail --silent --show-error --max-time 15 https://admin.dragaocareca.com/login -o /dev/null || die "HTTPS smoke failed for Admin UI"
