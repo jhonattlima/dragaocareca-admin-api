@@ -26,7 +26,7 @@ COPY --from=build /app/src/scripts/spotify-metrics.py ./src/scripts/spotify-metr
 USER node
 EXPOSE 3000
 # The worker uses the same image with RUNTIME_ROLE=worker and command dist/worker.js.
-HEALTHCHECK --interval=10s --timeout=5s --start-period=120s --retries=3 CMD node -e "if(process.env.RUNTIME_ROLE==='worker'){process.exit(require('./dist/runtime/worker-health').checkWorkerHealth()?0:1)}else{fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))}"
+HEALTHCHECK --interval=10s --timeout=5s --start-period=120s --retries=3 CMD node -e "if(process.env.RUNTIME_ROLE==='worker'){process.exit(require('./dist/runtime/worker-health').checkWorkerHealth()?0:1)}else{const endpoint=process.env.RUNTIME_ROLE==='http'?'health':'ready';fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/'+endpoint).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))}"
 CMD ["node", "dist/server.js"]
 
 # Keep the default target backward-compatible for existing API builds. Trailer

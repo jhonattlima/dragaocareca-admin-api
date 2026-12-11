@@ -126,7 +126,7 @@ jobs:
           set -Eeuo pipefail
           docker pull "$IMAGE"
           trap 'docker rm -f admin-api-worker >/dev/null 2>&1 || true' EXIT
-          common=(--network none --read-only --tmpfs /tmp:rw,noexec,nosuid --tmpfs /app/data:rw,noexec,nosuid,uid=1000,gid=1000,mode=0700 -e NODE_ENV=production -e SQLITE_PATH=/app/data/fixture.sqlite -e DISABLE_BACKGROUND_WORKERS=true)
+          common=(--network none --read-only --tmpfs /tmp:rw,noexec,nosuid --tmpfs /app/data:rw,noexec,nosuid,uid=1000,gid=1000,mode=0700 -e NODE_ENV=production -e SQLITE_PATH=/app/data/fixture.sqlite)
           docker run -d --name admin-api-worker "${common[@]}" -e RUNTIME_ROLE=worker "$IMAGE" node dist/worker.js
           for attempt in $(seq 1 60); do
             [ "$(docker inspect -f '{{.State.Health.Status}}' admin-api-worker)" = healthy ] && break
