@@ -28,6 +28,16 @@ uses the ephemeral `github.token`, so no legacy `GHCR_READ_TOKEN` is required.
 SSH deploy steps use bounded connection timeouts, retries, and keep-alives to
 avoid treating a transient VPS/network outage as an unbounded deployment hang.
 
+## Caddy ingress
+
+The independently released Caddy container and canonical route configuration
+are owned under `ops/caddy/`. `.github/workflows/caddy-service.yml` validates
+those files on pull requests and deploys only the Caddy service after changes
+reach `main`; it does not rebuild or restart the Admin API. The initial
+ownership transfer preserves the existing Docker networks and certificate
+volumes so the currently deployed upstreams and TLS state remain available.
+See [`caddy/README.md`](caddy/README.md) for the transition contract.
+
 Validate configuration without starting services:
 
 ```bash

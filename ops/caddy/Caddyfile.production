@@ -1,0 +1,32 @@
+www.dragaocareca.com, dragaocareca.com {
+	handle /analytics/script.js {
+		rewrite * /script.js
+		reverse_proxy umami:3000
+	}
+
+	handle /analytics/api/send {
+		rewrite * /api/send
+		reverse_proxy umami:3000
+	}
+
+	handle /media/* {
+		reverse_proxy admin-api:3000
+	}
+
+	handle {
+		reverse_proxy site-v2:4321
+	}
+}
+
+admin.dragaocareca.com {
+	reverse_proxy admin-ui:80
+}
+
+api.dragaocareca.com {
+	reverse_proxy admin-api:3000
+}
+
+feed.dragaocareca.com {
+	rewrite / /v1/feed
+	reverse_proxy admin-api:3000
+}

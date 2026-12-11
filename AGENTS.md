@@ -10,7 +10,7 @@
 - Preserve the deployed single-process `node dist/server.js` default until a coordinated deploy explicitly selects `http`/`worker`. Never remove existing workers merely by updating the image, or run two combined processes as blue/green slots.
 - Treat a failing old verifier as a contract investigation: compare current producer, consumers and newer regression tests before changing either business code or expected results. Candidate preparation is private; final Save owns publication snapshots. Promotion revisions include metadata and must not be reconstructed from media SHA alone.
 - Keep feed generation server-side.
-- Any code or data change that affects generated feed output must be deployed to production after local verification. Before deployment, follow `dragaocareca-deploy` policy and the Hostinger VPS skill, including any required fresh exact-command approval; never bypass a deployment safety gate.
+- Any code or data change that affects generated feed output must be deployed to production after local verification. Follow the Hostinger VPS skill and the owning repository's release workflow, including any required fresh exact-command approval; do not depend on `dragaocareca-deploy` for app or Caddy releases.
 - Do not move scheduling/feed rules to frontend.
 - Respect auth toggles:
   - backend `.env.dev`: `AUTH_BYPASS`
