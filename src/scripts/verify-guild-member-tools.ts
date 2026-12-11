@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { verifyGuildMemberToolsHttp } from "./verify-guild-member-tools-http";
+import { verifyGuildDecemberCharacters } from "./verify-guild-december-characters";
 import { DatabaseSync } from "node:sqlite";
 import { migrateGuildFoundation } from "../database/migrations/guild-foundation";
 import { migrateGuildAuth } from "../database/migrations/guild-auth";
@@ -369,3 +371,9 @@ try {
 } finally {
   db.close();
 }
+
+verifyGuildDecemberCharacters();
+verifyGuildMemberToolsHttp().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

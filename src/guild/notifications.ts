@@ -14,11 +14,14 @@ const messages = [
 
 const subscriptionSchema = z.object({
   endpoint: z.string().url().max(2048),
+  // PushSubscription.toJSON() includes this optional browser metadata. Delivery
+  // persists only endpoint/keys; do not treat it as authority for expiry.
+  expirationTime: z.number().finite().min(0).max(Number.MAX_SAFE_INTEGER).nullable().optional(),
   keys: z.object({
     p256dh: z.string().regex(/^[-_A-Za-z0-9]{80,100}$/),
     auth: z.string().regex(/^[-_A-Za-z0-9]{20,30}$/),
   }).strict(),
-}).strict();
+}).strict().transform(({ endpoint, keys }) => ({ endpoint, keys }));
 
 const preferenceSchema = z.object({
   enabled: z.boolean().optional(),
