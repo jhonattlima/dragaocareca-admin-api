@@ -10,7 +10,8 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'requirements-vps.txt'
-      - 'ops/**'
+      - 'ops/docker-compose.admin-api.yml'
+      - 'ops/deploy-admin-api-bluegreen.sh'
       - '.github/workflows/admin-api-release.yml'
   workflow_dispatch:
 

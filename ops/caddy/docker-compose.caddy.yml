@@ -1,0 +1,40 @@
+name: dragaocareca-caddy
+
+# Caddy remains an independent service. It reuses the existing production
+# network and volume names so transferring ownership preserves certificate
+# state and public endpoints. It has its own Compose lifecycle.
+services:
+  caddy:
+    image: caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile.production:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - private
+      - admin_ui_edge
+    healthcheck:
+      test: ["CMD-SHELL", "caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  private:
+    name: dragaocareca_private
+    external: true
+  admin_ui_edge:
+    name: dragaocareca_admin_ui_edge
+    external: true
+
+volumes:
+  caddy_data:
+    name: dragaocareca_caddy_data
+    external: true
+  caddy_config:
+    name: dragaocareca_caddy_config
+    external: true

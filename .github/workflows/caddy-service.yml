@@ -1,0 +1,79 @@
+name: Admin API Caddy ingress
+
+on:
+  pull_request:
+    paths:
+      - 'ops/caddy/**'
+      - '.github/workflows/caddy-service.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'ops/caddy/**'
+      - '.github/workflows/caddy-service.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  validate:
+    name: Validate Caddy config and Compose
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Format and validate Caddyfile
+        run: |
+          docker run --rm \
+            -v "$PWD/ops/caddy/Caddyfile.production:/etc/caddy/Caddyfile" \
+            caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d caddy fmt --overwrite /etc/caddy/Caddyfile
+          git diff --exit-code -- ops/caddy/Caddyfile.production
+          docker run --rm \
+            -v "$PWD/ops/caddy/Caddyfile.production:/etc/caddy/Caddyfile:ro" \
+            caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - name: Validate independent Caddy Compose project
+        run: docker compose -f ops/caddy/docker-compose.caddy.yml config --quiet
+
+  deploy:
+    name: Deploy Caddy ingress service
+    needs: validate
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          if [[ "$VPS_SSH_KEY" == *"BEGIN "* ]]; then
+            printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > "$RUNNER_TEMP/vps.key"
+          else
+            printf '%s' "$VPS_SSH_KEY" | base64 --decode > "$RUNNER_TEMP/vps.key"
+          fi
+          chmod 600 "$RUNNER_TEMP/vps.key"
+          install -m 600 <(printf '%s\n' "$VPS_KNOWN_HOSTS") "$RUNNER_TEMP/known_hosts"
+      - name: Transfer versioned Caddy files
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set -Eeuo pipefail
+          ssh_args=(-o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o ConnectTimeout=20 -o ConnectionAttempts=3 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -i "$RUNNER_TEMP/vps.key")
+          ssh "${ssh_args[@]}" "$VPS_USER@$VPS_HOST" 'mkdir -p /srv/dragaocareca/admin-api-standalone/caddy'
+          scp "${ssh_args[@]}" ops/caddy/Caddyfile.production ops/caddy/docker-compose.caddy.yml ops/caddy/deploy-caddy.sh "$VPS_USER@$VPS_HOST:/srv/dragaocareca/admin-api-standalone/caddy/"
+      - name: Validate and deploy Caddy only
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set -Eeuo pipefail
+          ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o ConnectTimeout=20 -o ConnectionAttempts=3 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -i "$RUNNER_TEMP/vps.key" \
+            "$VPS_USER@$VPS_HOST" \
+            'chmod +x /srv/dragaocareca/admin-api-standalone/caddy/deploy-caddy.sh && ADMIN_API_CADDY_RUNTIME_DIR=/srv/dragaocareca/admin-api-standalone/caddy /srv/dragaocareca/admin-api-standalone/caddy/deploy-caddy.sh --validate && ADMIN_API_CADDY_RUNTIME_DIR=/srv/dragaocareca/admin-api-standalone/caddy /srv/dragaocareca/admin-api-standalone/caddy/deploy-caddy.sh --deploy'
