@@ -1,0 +1,110 @@
+name: Admin API CI/CD
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'assets/**'
+      - 'Dockerfile'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'requirements-vps.txt'
+      - 'ops/**'
+      - '.github/workflows/admin-api-release.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository_owner }}/dragaocareca-admin-api
+
+jobs:
+  test:
+    name: Test Admin API and worker contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: node scripts/verify-ci.cjs runtime
+      - run: node scripts/verify-ci.cjs catalog
+      - run: node scripts/verify-ci.cjs editorial
+      - run: node scripts/verify-ci.cjs publication
+      - run: node scripts/verify-ci.cjs guild
+
+  publish:
+    name: Publish immutable Admin API image
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: ./Dockerfile
+          target: api
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+          build-args: RELEASE_SHA=${{ github.sha }}
+          cache-from: type=gha,scope=admin-api
+          cache-to: type=gha,mode=max,scope=admin-api
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+  image-smoke:
+    name: Smoke test HTTP and worker containers
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull immutable image and validate both roles
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+        run: |
+          set -Eeuo pipefail
+          docker pull "$IMAGE"
+          trap 'docker rm -f admin-api-http admin-api-worker >/dev/null 2>&1 || true' EXIT
+          common=(--network none --read-only --tmpfs /tmp:rw,noexec,nosuid --tmpfs /app/data:rw,noexec,nosuid,uid=1000,gid=1000,mode=0700 -e NODE_ENV=production -e SQLITE_PATH=/app/data/fixture.sqlite -e DISABLE_BACKGROUND_WORKERS=true)
+          docker run -d --name admin-api-http "${common[@]}" -e RUNTIME_ROLE=http "$IMAGE"
+          docker run -d --name admin-api-worker "${common[@]}" -e RUNTIME_ROLE=worker "$IMAGE" node dist/worker.js
+          for container in admin-api-http admin-api-worker; do
+            for attempt in $(seq 1 60); do
+              [ "$(docker inspect -f '{{.State.Health.Status}}' "$container")" = healthy ] && break
+              sleep 2
+            done
+            test "$(docker inspect -f '{{.State.Health.Status}}' "$container")" = healthy
+          done
