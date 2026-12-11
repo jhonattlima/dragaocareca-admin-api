@@ -325,15 +325,22 @@ export const trailerCandidateRepository = {
     sha256?: string | null;
     provider?: string | null;
     errorCategory?: string | null;
+    expected?: TrailerCandidateCaptionRevision;
   }): boolean {
     const progress = input.progress == null ? null : Math.max(0, Math.min(100, Math.trunc(input.progress)));
+    const guard = input.expected
+      ? ` AND source_fingerprint = ? AND audio_sha256 = ?
+          AND COALESCE(trailer_transcript_sha256, '') = COALESCE(?, '')
+          AND status = 'processing'`
+      : "";
     return getDb().prepare(`UPDATE trailer_candidate_versions SET trailer_transcript_status = ?,
       trailer_transcript_progress = ?, trailer_transcript_relative_path = COALESCE(?, trailer_transcript_relative_path),
       trailer_transcript_sha256 = COALESCE(?, trailer_transcript_sha256),
       trailer_transcription_provider = COALESCE(?, trailer_transcription_provider),
-      trailer_transcript_error_category = ?, updated_at = ? WHERE candidate_id = ?`)
+      trailer_transcript_error_category = ?, updated_at = ? WHERE candidate_id = ?${guard}`)
       .run(input.status, progress, input.relativePath ?? null, input.sha256 ?? null,
-        input.provider ?? null, input.errorCategory ?? null, nowIso(), candidateId).changes > 0;
+        input.provider ?? null, input.errorCategory ?? null, nowIso(), candidateId,
+        ...(input.expected ? [input.expected.sourceFingerprint, input.expected.audioSha256, input.expected.transcriptSha256] : [])).changes > 0;
   },
 
   updateCaptionState(candidateId: string, expected: TrailerCandidateCaptionRevision, caption: TrailerCandidateCaptionProvenance): boolean {

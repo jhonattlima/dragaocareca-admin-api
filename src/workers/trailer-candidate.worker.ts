@@ -176,11 +176,13 @@ const processTrailerCandidateInternal = async (
 
     let candidateForCaption = claimed;
     if (!transcriptValid) {
-      trailerCandidateRepository.updateTrailerTranscript(candidate.candidateId, { status: "processing", progress: 0, errorCategory: null });
+      trailerCandidateRepository.updateTrailerTranscript(candidate.candidateId, {
+        status: "processing", progress: 0, errorCategory: null, expected: captionRevision,
+      });
       try {
         const transcribe = seams.transcribe ?? ((audioPath, onProgress) => transcribeTrailerAudioSnapshot(audioPath, onProgress));
         const result = await transcribe(snapshot.audioPath, (progress) => {
-          trailerCandidateRepository.updateTrailerTranscript(candidate.candidateId, { status: "processing", progress });
+          trailerCandidateRepository.updateTrailerTranscript(candidate.candidateId, { status: "processing", progress, expected: captionRevision });
         });
         workerTranscriptSegments = result.segments ?? null;
         const transcriptText = normalizeTrailerTranscriptText(result.text);
@@ -195,6 +197,7 @@ const processTrailerCandidateInternal = async (
         transcriptValid = true;
         trailerCandidateRepository.updateTrailerTranscript(candidate.candidateId, {
           status: "done", progress: 100, relativePath, sha256: transcriptHash, provider: result.provider, errorCategory: null,
+          expected: captionRevision,
         });
         candidateForCaption = trailerCandidateRepository.findById(candidate.candidateId) ?? claimed;
         captionRevision = {
@@ -205,6 +208,7 @@ const processTrailerCandidateInternal = async (
       } catch {
         trailerCandidateRepository.updateTrailerTranscript(candidate.candidateId, {
           status: "error", progress: null, errorCategory: "transcription_unavailable",
+          expected: captionRevision,
         });
       }
     }
