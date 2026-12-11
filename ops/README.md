@@ -1,12 +1,14 @@
 # Admin API standalone runtime
 
-This Compose file starts only the Admin API HTTP process and its persistent
-background worker. It does not start the admin UI, public Site, Guilda,
-Taverna or Telegram bot.
+This Compose file starts only the Admin API combined process. It serves HTTP
+and owns the persistent background workers in the same `node dist/server.js`
+process, matching the current production topology. It does not start the admin
+UI, public Site, Guilda, Taverna or Telegram bot.
 
 The production environment file and data root are explicit host paths and are
-never committed. The API and worker use the same immutable image and persistent
-data root, but have separate runtime roles and health checks.
+never committed. `dist/worker.js` remains available for isolated CI smoke
+testing, but must not be started alongside this compose until a separately
+planned worker migration prevents duplicate job acquisition.
 
 Validate configuration without starting services:
 
