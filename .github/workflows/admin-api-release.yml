@@ -78,8 +78,8 @@ jobs:
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
 
-  image-smoke:
-    name: Smoke test HTTP and worker containers
+  smoke-api:
+    name: Smoke test Admin API HTTP
     needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -91,20 +91,45 @@ jobs:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Pull immutable image and validate both roles
+      - name: Pull immutable image and validate HTTP role
         env:
           IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
         run: |
           set -Eeuo pipefail
           docker pull "$IMAGE"
-          trap 'docker rm -f admin-api-http admin-api-worker >/dev/null 2>&1 || true' EXIT
+          trap 'docker rm -f admin-api-http >/dev/null 2>&1 || true' EXIT
           common=(--network none --read-only --tmpfs /tmp:rw,noexec,nosuid --tmpfs /app/data:rw,noexec,nosuid,uid=1000,gid=1000,mode=0700 -e NODE_ENV=production -e SQLITE_PATH=/app/data/fixture.sqlite -e DISABLE_BACKGROUND_WORKERS=true)
           docker run -d --name admin-api-http "${common[@]}" -e RUNTIME_ROLE=http "$IMAGE"
-          docker run -d --name admin-api-worker "${common[@]}" -e RUNTIME_ROLE=worker "$IMAGE" node dist/worker.js
-          for container in admin-api-http admin-api-worker; do
-            for attempt in $(seq 1 60); do
-              [ "$(docker inspect -f '{{.State.Health.Status}}' "$container")" = healthy ] && break
-              sleep 2
-            done
-            test "$(docker inspect -f '{{.State.Health.Status}}' "$container")" = healthy
+          for attempt in $(seq 1 60); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' admin-api-http)" = healthy ] && break
+            sleep 2
           done
+          test "$(docker inspect -f '{{.State.Health.Status}}' admin-api-http)" = healthy
+
+  smoke-worker:
+    name: Smoke test Admin API worker
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull immutable image and validate worker role
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+        run: |
+          set -Eeuo pipefail
+          docker pull "$IMAGE"
+          trap 'docker rm -f admin-api-worker >/dev/null 2>&1 || true' EXIT
+          common=(--network none --read-only --tmpfs /tmp:rw,noexec,nosuid --tmpfs /app/data:rw,noexec,nosuid,uid=1000,gid=1000,mode=0700 -e NODE_ENV=production -e SQLITE_PATH=/app/data/fixture.sqlite -e DISABLE_BACKGROUND_WORKERS=true)
+          docker run -d --name admin-api-worker "${common[@]}" -e RUNTIME_ROLE=worker "$IMAGE" node dist/worker.js
+          for attempt in $(seq 1 60); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' admin-api-worker)" = healthy ] && break
+            sleep 2
+          done
+          test "$(docker inspect -f '{{.State.Health.Status}}' admin-api-worker)" = healthy
