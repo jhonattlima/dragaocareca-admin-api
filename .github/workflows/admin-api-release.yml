@@ -1,0 +1,216 @@
+name: Admin API CI/CD
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'assets/**'
+      - 'Dockerfile'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'requirements-vps.txt'
+      - 'ops/**'
+      - '.github/workflows/admin-api-release.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository_owner }}/dragaocareca-admin-api
+
+jobs:
+  test:
+    name: Test Admin API and worker contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: node scripts/verify-ci.cjs runtime
+      - run: node scripts/verify-ci.cjs catalog
+      - run: node scripts/verify-ci.cjs editorial
+      - run: node scripts/verify-ci.cjs publication
+      - run: node scripts/verify-ci.cjs guild
+
+  publish:
+    name: Publish immutable Admin API image
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: ./Dockerfile
+          target: api
+          push: true
+          tags: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+          build-args: RELEASE_SHA=${{ github.sha }}
+          cache-from: type=gha,scope=admin-api
+          cache-to: type=gha,mode=max,scope=admin-api
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+  smoke-api:
+    name: Smoke test Admin API HTTP
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull immutable image and validate HTTP role
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+        run: |
+          set -Eeuo pipefail
+          docker pull "$IMAGE"
+          trap 'docker rm -f admin-api-http >/dev/null 2>&1 || true' EXIT
+          common=(--network none --read-only --tmpfs /tmp:rw,noexec,nosuid --tmpfs /app/data:rw,noexec,nosuid,uid=1000,gid=1000,mode=0700 -e NODE_ENV=production -e SQLITE_PATH=/app/data/fixture.sqlite -e DISABLE_BACKGROUND_WORKERS=true)
+          docker run -d --name admin-api-http "${common[@]}" -e RUNTIME_ROLE=http "$IMAGE"
+          for attempt in $(seq 1 60); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' admin-api-http)" = healthy ] && break
+            sleep 2
+          done
+          test "$(docker inspect -f '{{.State.Health.Status}}' admin-api-http)" = healthy
+
+  smoke-worker:
+    name: Smoke test Admin API worker
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Pull immutable image and validate worker role
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+        run: |
+          set -Eeuo pipefail
+          docker pull "$IMAGE"
+          trap 'docker rm -f admin-api-worker >/dev/null 2>&1 || true' EXIT
+          common=(--network none --read-only --tmpfs /tmp:rw,noexec,nosuid --tmpfs /app/data:rw,noexec,nosuid,uid=1000,gid=1000,mode=0700 -e NODE_ENV=production -e SQLITE_PATH=/app/data/fixture.sqlite -e DISABLE_BACKGROUND_WORKERS=true)
+          docker run -d --name admin-api-worker "${common[@]}" -e RUNTIME_ROLE=worker "$IMAGE" node dist/worker.js
+          for attempt in $(seq 1 60); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' admin-api-worker)" = healthy ] && break
+            sleep 2
+          done
+          test "$(docker inspect -f '{{.State.Health.Status}}' admin-api-worker)" = healthy
+
+  deploy-admin-api:
+    name: Deploy Admin API candidate
+    needs: [publish, smoke-api, smoke-worker]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Start combined-runtime candidate
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          if [[ "$VPS_SSH_KEY" == *"BEGIN "* ]]; then printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > "$RUNNER_TEMP/vps.key"; else printf '%s' "$VPS_SSH_KEY" | base64 --decode > "$RUNNER_TEMP/vps.key"; fi
+          chmod 600 "$RUNNER_TEMP/vps.key"; install -m 600 <(printf '%s\n' "$VPS_KNOWN_HOSTS") "$RUNNER_TEMP/known_hosts"
+          ssh_args=(-o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -i "$RUNNER_TEMP/vps.key")
+          ssh "${ssh_args[@]}" "$VPS_USER@$VPS_HOST" 'mkdir -p /srv/dragaocareca/admin-api-standalone'
+          scp "${ssh_args[@]}" ops/deploy-admin-api-bluegreen.sh ops/docker-compose.admin-api.yml "$VPS_USER@$VPS_HOST:/srv/dragaocareca/admin-api-standalone/"
+          {
+            printf '%s\n' "$GHCR_READ_TOKEN"
+            cat <<'REMOTE_SCRIPT'
+          set -Eeuo pipefail
+          ROOT=/srv/dragaocareca/admin-api-standalone
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER}/dragaocareca-admin-api:${GITHUB_SHA}"
+          echo "$GHCR_READ_TOKEN" | docker login ghcr.io --username github-actions --password-stdin >/dev/null
+          docker pull "$IMAGE" >/dev/null
+          DIGEST="$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")"
+          test -f "$ROOT/ops.env" || { echo "Missing $ROOT/ops.env; create it once with production paths" >&2; exit 1; }
+          grep -q '^ADMIN_API_IMAGE=' "$ROOT/ops.env" || echo 'ADMIN_API_IMAGE=' >> "$ROOT/ops.env"
+          sed -i "s#^ADMIN_API_IMAGE=.*#ADMIN_API_IMAGE=$DIGEST#" "$ROOT/ops.env"
+          chmod +x "$ROOT/deploy-admin-api-bluegreen.sh"
+          ADMIN_API_RUNTIME_DIR="$ROOT" "$ROOT/deploy-admin-api-bluegreen.sh" --candidate
+          docker logout ghcr.io >/dev/null || true
+          REMOTE_SCRIPT
+          } | ssh "${ssh_args[@]}" "$VPS_USER@$VPS_HOST" 'read -r GHCR_READ_TOKEN; export GHCR_READ_TOKEN GITHUB_REPOSITORY_OWNER=jhonattlima GITHUB_SHA=${{ github.sha }}; bash -s'
+
+  smoke-admin-api-candidate:
+    name: Smoke test Admin API candidate
+    needs: deploy-admin-api
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    steps:
+      - name: Validate candidate before promotion
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          if [[ "$VPS_SSH_KEY" == *"BEGIN "* ]]; then printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > "$RUNNER_TEMP/vps.key"; else printf '%s' "$VPS_SSH_KEY" | base64 --decode > "$RUNNER_TEMP/vps.key"; fi
+          chmod 600 "$RUNNER_TEMP/vps.key"; install -m 600 <(printf '%s\n' "$VPS_KNOWN_HOSTS") "$RUNNER_TEMP/known_hosts"
+          ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -i "$RUNNER_TEMP/vps.key" "$VPS_USER@$VPS_HOST" 'ADMIN_API_RUNTIME_DIR=/srv/dragaocareca/admin-api-standalone bash /srv/dragaocareca/admin-api-standalone/deploy-admin-api-bluegreen.sh --smoke'
+
+  promote-admin-api:
+    name: Promote combined Admin API
+    needs: smoke-admin-api-candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - name: Promote candidate and enable its workers
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          if [[ "$VPS_SSH_KEY" == *"BEGIN "* ]]; then printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > "$RUNNER_TEMP/vps.key"; else printf '%s' "$VPS_SSH_KEY" | base64 --decode > "$RUNNER_TEMP/vps.key"; fi
+          chmod 600 "$RUNNER_TEMP/vps.key"; install -m 600 <(printf '%s\n' "$VPS_KNOWN_HOSTS") "$RUNNER_TEMP/known_hosts"
+          ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -i "$RUNNER_TEMP/vps.key" "$VPS_USER@$VPS_HOST" 'ADMIN_API_RUNTIME_DIR=/srv/dragaocareca/admin-api-standalone bash /srv/dragaocareca/admin-api-standalone/deploy-admin-api-bluegreen.sh --promote'

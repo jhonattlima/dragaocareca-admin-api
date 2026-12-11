@@ -351,6 +351,9 @@ const run = async (): Promise<void> => {
     assert.equal(generatedReview.jsonBody.isCurrent, true);
     assert.equal(generatedReview.jsonBody.transcriptText, "Operator-edited trailer text.\nKeep the exact spacing.");
     assert.equal(generatedReview.jsonBody.transcriptStatus, "done");
+    assert.equal(generatedReview.jsonBody.transcriptProgress, 100);
+    assert.equal(Object.prototype.hasOwnProperty.call(generatedReview.jsonBody, "transcriptProvider"), true);
+    assert.equal(Object.prototype.hasOwnProperty.call(generatedReview.jsonBody, "transcriptErrorCategory"), true);
     const serializedGeneratedReview = JSON.stringify(generatedReview.jsonBody);
     for (const forbidden of ["trailerTranscriptRelativePath", "trailerTranscriptSha256", "snapshotRelativePath", "outputRelativePath", "captionAudioSha256", "captionTranscriptSha256", "captionAlignerVersion", "captionModelId", "captionModelRevision", "captionModelSha256", "captionOutputSha256"]) {
       assert.equal(serializedGeneratedReview.includes(forbidden), false, `review DTO must not contain ${forbidden}`);

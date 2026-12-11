@@ -37,6 +37,12 @@ import {
   parseTranscriptTimestamps,
 } from "./transcript-quality.service";
 
+export type TrailerTranscriptionSegment = {
+  startSeconds: number;
+  endSeconds: number;
+  text: string;
+};
+
 const execFileAsync = promisify(execFile);
 const tempRoot = path.resolve(os.tmpdir(), "dragaocareca-episode-transcription");
 const cloudChunkDurationSeconds = 300;
@@ -584,19 +590,51 @@ export const transcribeTrailerAudioSnapshot = async (
   audioPath: string,
   onProgress?: (progress: number) => void,
   requestedProvider: TranscriptionProvider = getConfiguredTranscriptionProvider(),
-): Promise<{ text: string; provider: TranscriptionProvider }> => {
+): Promise<{ text: string; provider: TranscriptionProvider; segments: TrailerTranscriptionSegment[] }> => {
   const configurationError = getTranscriptionConfigurationError(requestedProvider);
   if (configurationError) throw new Error(configurationError);
   if (requestedProvider === "groq") {
     const text = await serializeSpeech(() => transcribeAudioWithCloudProvider(audioPath, "groq", onProgress, undefined, true));
-    return { text, provider: "groq" };
+    return { text, provider: "groq", segments: await buildTrailerTranscriptionSegments(text, audioPath) };
   }
   let provider: TranscriptionProvider = requestedProvider;
   const text = await transcribeAudio(audioPath, onProgress, requestedProvider, (activeProvider) => {
     provider = activeProvider;
   });
-  return { text, provider };
+  return { text, provider, segments: await buildTrailerTranscriptionSegments(text, audioPath) };
 };
+
+/**
+ * Convert the timestamped verbose provider response already persisted in the
+ * transcript into renderer cues. This intentionally does not re-run speech
+ * recognition or call the legacy WhisperX aligner.
+ */
+export const normalizeTrailerTranscriptionSegments = (
+  transcript: string,
+  duration = 0,
+): TrailerTranscriptionSegment[] => {
+  const timestamps = parseTranscriptTimestamps(transcript)
+    .filter((segment) => Number.isFinite(segment.seconds) && segment.text.trim())
+    .sort((a, b) => a.seconds - b.seconds);
+  if (!timestamps.length) return [];
+  return timestamps.map((segment, index) => {
+    const nextStart = timestamps[index + 1]?.seconds ?? duration;
+    const safeEnd = Math.max(segment.seconds + 0.35, nextStart > segment.seconds ? nextStart - 0.05 : segment.seconds + 0.8);
+    return {
+      startSeconds: Math.max(0, segment.seconds),
+      endSeconds: duration > 0 ? Math.min(duration, safeEnd) : safeEnd,
+      text: segment.text.trim(),
+    };
+  }).filter((segment) => segment.endSeconds > segment.startSeconds);
+};
+
+const buildTrailerTranscriptionSegments = async (
+  transcript: string,
+  audioPath: string,
+): Promise<TrailerTranscriptionSegment[]> => normalizeTrailerTranscriptionSegments(
+  transcript,
+  await getAudioDurationSeconds(audioPath).catch(() => 0),
+);
 
 const transcribeEpisode = async (episode: EpisodeRow): Promise<string> => {
   const audioPath = await buildAudioPath(episode);

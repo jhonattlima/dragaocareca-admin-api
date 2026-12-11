@@ -239,7 +239,7 @@ const toReviewStatusDto = async (candidate: TrailerCandidateRow, currentFingerpr
     updatedAt: candidate.updatedAt,
     readyAt: candidate.readyAt,
     transcriptStatus: candidate.trailerTranscriptStatus,
-    transcriptProgress: candidate.trailerTranscriptProgress,
+    transcriptProgress: candidate.trailerTranscriptStatus === "done" ? 100 : candidate.trailerTranscriptProgress,
     transcriptText: await readCandidateTranscript(candidate),
     transcriptProvider: candidate.trailerTranscriptionProvider,
     transcriptErrorCategory: candidate.trailerTranscriptErrorCategory,

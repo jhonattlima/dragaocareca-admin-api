@@ -196,6 +196,16 @@ const run = async (): Promise<void> => {
       assert.equal(staleReady.status, "ready", "transcript hash mismatch must not fail candidate generation");
       assert.equal(await fs.promises.readFile(stalePath, "utf8"), "FAKE-WAVEFORM-MP4", "stale cue evidence falls back to the already validated waveform");
 
+      // Source changes invalidate the old ready candidate without deleting its
+      // snapshot or output. Both media inputs participate in the fingerprint.
+      await fs.promises.writeFile(mediaLayout.getEpisodeMediaStagingPath(992052, "trailer"), "changed-audio");
+      let changedReview = await candidateService.getTrailerCandidateReviewStatus(992052, second.candidateId);
+      assert.equal(changedReview?.isCurrent, false, "changed trailer audio makes the previous candidate stale");
+      await fs.promises.writeFile(mediaLayout.getEpisodeMediaStagingPath(992052, "cover"), "changed-cover");
+      changedReview = await candidateService.getTrailerCandidateReviewStatus(992052, second.candidateId);
+      assert.equal(changedReview?.isCurrent, false, "changed cover keeps the previous candidate stale");
+      assert.equal(await fs.promises.readFile(stalePath, "utf8"), "FAKE-WAVEFORM-MP4", "stale source changes preserve the ready output");
+
       const noCalibration = await createFixture(992053, transcript);
       const noCalibrationAudio = await candidateService.trailerCandidateStoragePath(path.join(noCalibration.snapshotRelativePath, "trailer.mp3"));
       const noCalibrationTranscript = await candidateService.trailerCandidateExistingFilePath(noCalibration.trailerTranscriptRelativePath!);

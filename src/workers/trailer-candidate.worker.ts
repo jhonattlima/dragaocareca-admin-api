@@ -6,9 +6,8 @@ import { createHash } from "node:crypto";
 import { config } from "../config/env";
 import { trailerCandidateRepository, type TrailerCandidateRow, type TrailerCandidateCaptionProvenance } from "../database/repositories/trailer-candidate.repository";
 import { acquireTrailerCandidateFileUse, cleanupTrailerCandidateFiles } from "../services/trailer-candidate-file-cleanup.service";
-import { transcribeTrailerAudioSnapshot } from "../services/episode-transcription.service";
+import { transcribeTrailerAudioSnapshot, type TrailerTranscriptionSegment } from "../services/episode-transcription.service";
 import {
-  alignTrailerTranscript,
   evaluateTrailerCaptionQuality,
   type TrailerCaptionCalibration,
   type TrailerCaptionCapacityEvidence,
@@ -50,7 +49,11 @@ export const requiredTrailerCandidateFreeBytes = (sourceBytes: number, durationS
 export type TrailerCandidateWorkerSeams = {
   availableBytes?: (rootPath: string) => Promise<number>;
   processRunner?: TrailerProcessRunner;
-  transcribe?: (audioPath: string, onProgress: (progress: number) => void) => Promise<{ text: string; provider: string }>;
+  transcribe?: (audioPath: string, onProgress: (progress: number) => void) => Promise<{
+    text: string;
+    provider: string;
+    segments?: TrailerTranscriptionSegment[];
+  }>;
   /** Test-only injection: production has no approved calibration artifact in Phase 21. */
   alignCaptions?: (input: { candidate: TrailerCandidateRow; audioPath: string }) => Promise<TrailerCaptionAlignmentResult>;
   /** Test-only injection for deterministic branch coverage; never loaded from environment or request data. */
@@ -146,6 +149,7 @@ const processTrailerCandidateInternal = async (
     audioSha256: claimed.audioSha256,
     transcriptSha256: claimed.trailerTranscriptSha256,
   };
+  let workerTranscriptSegments: TrailerTranscriptionSegment[] | null = null;
   const attemptNumber = claimed.attemptCount;
   const candidateDirectory = await trailerCandidateStoragePath(candidate.snapshotRelativePath);
   const outputPaths = resolveAttemptOutputPaths(candidateDirectory, attemptNumber);
@@ -171,12 +175,15 @@ const processTrailerCandidateInternal = async (
 
     let candidateForCaption = claimed;
     if (!transcriptValid) {
-      trailerCandidateRepository.updateTrailerTranscript(candidate.candidateId, { status: "processing", progress: 0, errorCategory: null });
+      trailerCandidateRepository.updateTrailerTranscript(candidate.candidateId, {
+        status: "processing", progress: 0, errorCategory: null, expected: captionRevision,
+      });
       try {
         const transcribe = seams.transcribe ?? ((audioPath, onProgress) => transcribeTrailerAudioSnapshot(audioPath, onProgress));
         const result = await transcribe(snapshot.audioPath, (progress) => {
-          trailerCandidateRepository.updateTrailerTranscript(candidate.candidateId, { status: "processing", progress });
+          trailerCandidateRepository.updateTrailerTranscript(candidate.candidateId, { status: "processing", progress, expected: captionRevision });
         });
+        workerTranscriptSegments = result.segments ?? null;
         const transcriptText = normalizeTrailerTranscriptText(result.text);
         if (transcriptText.length > 100_000) throw new Error("Transcript exceeds the private candidate limit");
         const bytes = Buffer.from(transcriptText, "utf8");
@@ -189,6 +196,7 @@ const processTrailerCandidateInternal = async (
         transcriptValid = true;
         trailerCandidateRepository.updateTrailerTranscript(candidate.candidateId, {
           status: "done", progress: 100, relativePath, sha256: transcriptHash, provider: result.provider, errorCategory: null,
+          expected: captionRevision,
         });
         candidateForCaption = trailerCandidateRepository.findById(candidate.candidateId) ?? claimed;
         captionRevision = {
@@ -199,6 +207,7 @@ const processTrailerCandidateInternal = async (
       } catch {
         trailerCandidateRepository.updateTrailerTranscript(candidate.candidateId, {
           status: "error", progress: null, errorCategory: "transcription_unavailable",
+          expected: captionRevision,
         });
       }
     }
@@ -228,7 +237,28 @@ const processTrailerCandidateInternal = async (
       let renderingCaptions = false;
       captionState.reasonCode = "alignment_failed";
       try {
-        const align = seams.alignCaptions ?? ((input) => alignTrailerTranscript(input));
+        const align = seams.alignCaptions ?? (async (input) => {
+          if (workerTranscriptSegments?.length) {
+            return {
+              status: "aligned" as const,
+              reason: "aligned" as const,
+              audioSha256: input.candidate.audioSha256,
+              transcriptSha256: input.candidate.trailerTranscriptSha256 ?? undefined,
+              alignerVersion: undefined,
+              modelId: undefined,
+              modelRevision: undefined,
+              modelSha256: undefined,
+              profileId: input.candidate.profileId,
+              profileRevision: input.candidate.profileRevision,
+              words: workerTranscriptSegments,
+            };
+          }
+          // New candidates must use timestamped cues returned by the persistent
+          // speech worker. If a worker result has no cues, fail closed to the
+          // validated waveform branch instead of invoking the retired local
+          // aligner runtime.
+          return { status: "unavailable" as const, reason: "aligner_unavailable" as const };
+        });
         if (!trailerCandidateRepository.updateCaptionState(candidate.candidateId, captionRevision, {
           ...captionState,
           status: "aligning",
@@ -257,12 +287,15 @@ const processTrailerCandidateInternal = async (
           modelSha256: aligned.modelSha256 ?? null,
           profileRevision: candidateForCaption.profileRevision,
         };
+        const legacyAlignmentProvenanceValid = aligned.modelRevision === TRAILER_CAPTION_MODEL_REVISION
+          && aligned.modelId === TRAILER_CAPTION_MODEL_ID
+          && aligned.alignerVersion === TRAILER_CAPTION_ALIGNER_VERSION;
+        const workerCueProvenanceValid = Boolean(workerTranscriptSegments?.length);
         if (
           aligned.status === "aligned" && aligned.words &&
           aligned.audioSha256 === sourceAudioHash && aligned.audioSha256 === candidateForCaption.audioSha256 &&
           aligned.transcriptSha256 === candidateForCaption.trailerTranscriptSha256 &&
-          aligned.modelRevision === TRAILER_CAPTION_MODEL_REVISION && aligned.modelId === TRAILER_CAPTION_MODEL_ID &&
-          aligned.alignerVersion === TRAILER_CAPTION_ALIGNER_VERSION &&
+          (legacyAlignmentProvenanceValid || workerCueProvenanceValid) &&
           aligned.profileId === candidateForCaption.profileId && aligned.profileRevision === candidateForCaption.profileRevision
         ) {
           captionState = { ...captionState, status: "waveform_only", reasonCode: "alignment_coverage_insufficient" };
@@ -277,12 +310,12 @@ const processTrailerCandidateInternal = async (
             reference: seams.captionReferenceWords,
             calibration: seams.captionCalibration ?? null,
             capacity: seams.captionCapacity ?? null,
-            alignmentProvenance: {
+            alignmentProvenance: legacyAlignmentProvenanceValid ? {
               alignerVersion: aligned.alignerVersion ?? "",
               modelId: aligned.modelId ?? "",
               modelRevision: aligned.modelRevision ?? "",
               modelSha256: aligned.modelSha256 ?? "",
-            },
+            } : undefined,
           });
           if (quality.eligible) {
             if (!trailerCandidateRepository.updateCaptionState(candidate.candidateId, captionRevision, {
