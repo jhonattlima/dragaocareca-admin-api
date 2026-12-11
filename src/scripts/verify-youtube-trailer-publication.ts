@@ -288,10 +288,13 @@ const verifyArtifactDownloadFixture = async (modules: RuntimeModules, episodeId:
   assert.equal(completed?.state, "completed");
   const download = await modules.getValidatedEpisodeArtifactPreparationDownload(episodeId, pending.jobId, { now: fixtureNow });
   assert.ok(download, "completed artifact job must expose a validated download stream");
-  assert.deepEqual(archiveEntryNames(await readStream(download.stream)), [
+  // ZIP entry order is an implementation detail of the archiver and can vary
+  // across Node/archiver versions. Validate the selected artifact set without
+  // coupling the verifier to that order.
+  assert.deepEqual(archiveEntryNames(await readStream(download.stream)).sort(), [
     `episode-${episodeId}/audio.mp3`,
     `episode-${episodeId}/trailer.mp4`,
-  ]);
+  ].sort());
 };
 
 const verifyDraftPromotionAndRollback = async (modules: RuntimeModules, fixture: Fixture, currentEpisodeId: number): Promise<void> => {
