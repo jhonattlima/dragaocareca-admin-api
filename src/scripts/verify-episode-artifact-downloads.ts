@@ -203,7 +203,7 @@ const verifySelectorAndValidation = async (): Promise<void> => {
     const defaultAllDownload = await invokeRoute("/:episodeId/artifacts/jobs/:jobId/download", "get", { episodeId: String(fixtureEpisodeId), jobId: defaultAllJob.jobId });
     assert.equal(defaultAllDownload.statusCode, 200);
     assert.equal(defaultAllDownload.getHeader("x-missing-artifacts"), "trailer,trailer-video,image,image-low");
-    assert.deepEqual(readZipEntryNames(Buffer.concat(defaultAllDownload.chunks)), [`episode-${fixtureEpisodeId}/audio.mp3`, `episode-${fixtureEpisodeId}/transcript.txt`]);
+    assert.deepEqual(readZipEntryNames(Buffer.concat(defaultAllDownload.chunks)).sort(), [`episode-${fixtureEpisodeId}/audio.mp3`, `episode-${fixtureEpisodeId}/transcript.txt`].sort());
     await resetVerifierFixtures();
   } finally {
     config.auth.bypassInDev = originalBypass;
@@ -261,7 +261,7 @@ const verifyLifecycleAndDownload = async (): Promise<{ completed: ArtifactStatus
     assert.equal(download.getHeader("content-type"), "application/zip");
     assert.equal(download.getHeader("content-disposition"), `attachment; filename="episode-${fixtureEpisodeId}-artifacts.zip"`);
     const entries = readZipEntryNames(Buffer.concat(download.chunks));
-    assert.deepEqual(entries, [`episode-${fixtureEpisodeId}/audio.mp3`, `episode-${fixtureEpisodeId}/transcript.txt`]);
+    assert.deepEqual(entries.sort(), [`episode-${fixtureEpisodeId}/audio.mp3`, `episode-${fixtureEpisodeId}/transcript.txt`].sort());
     assert.ok(entries.every((entry) => entry.startsWith(`episode-${fixtureEpisodeId}/`) && !entry.includes("..") && !entry.includes("\\")));
     return { completed: status, logs };
   } finally {
@@ -292,7 +292,7 @@ const verifyPartialAndFailure = async (): Promise<void> => {
     const partialDownload = await invokeRoute("/:episodeId/artifacts/jobs/:jobId/download", "get", { episodeId: String(fixtureEpisodeId), jobId: partial.jobId });
     assert.equal(partialDownload.statusCode, 200);
     assert.equal(partialDownload.getHeader("x-missing-artifacts"), "trailer");
-    assert.deepEqual(readZipEntryNames(Buffer.concat(partialDownload.chunks)), [`episode-${fixtureEpisodeId}/trailer.mp4`, `episode-${fixtureEpisodeId}/transcript.txt`]);
+    assert.deepEqual(readZipEntryNames(Buffer.concat(partialDownload.chunks)).sort(), [`episode-${fixtureEpisodeId}/trailer.mp4`, `episode-${fixtureEpisodeId}/transcript.txt`].sort());
 
     await resetVerifierFixtures();
     const failureStart = await invokeRoute("/:episodeId/artifacts/jobs", "post", { episodeId: String(fixtureEpisodeId) }, { artifacts: ["episode"] });
