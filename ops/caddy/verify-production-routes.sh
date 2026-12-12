@@ -9,8 +9,8 @@ verify_active_release() {
   [[ -r "$route_file" ]] || return 0
   target="$(awk '$1 == "reverse_proxy" { print $2; exit }' "$route_file")"
   case "$app:$target" in
-    site:site-v2-blue:4321) slot=blue; container=dragaocareca-site-v2-blue ;;
-    site:site-v2-green:4321) slot=green; container=dragaocareca-site-v2-green ;;
+    site:site-v2-blue:4321|guild:site-v2-blue:4321) slot=blue; container=dragaocareca-site-v2-blue ;;
+    site:site-v2-green:4321|guild:site-v2-green:4321) slot=green; container=dragaocareca-site-v2-green ;;
     guild:guild-v2-blue:4321) slot=blue; container=dragaocareca-guild-v2-blue ;;
     guild:guild-v2-green:4321) slot=green; container=dragaocareca-guild-v2-green ;;
     site:site-v2:4321|guild:guild-v2:4321)
@@ -20,6 +20,9 @@ verify_active_release() {
     *) die "Caddy $app route has an unknown upstream: ${target:-missing}" ;;
   esac
 
+  if [[ "$app:$target" == guild:site-v2-*:4321 ]]; then
+    state_file="$SITE_ROOT/state/site-v2.env"
+  fi
   [[ -r "$state_file" ]] || die "Caddy routes $app to $slot but its promoted release state is missing"
   local recorded_slot recorded_sha
   recorded_slot="$(sed -n 's/^slot=//p' "$state_file")"
