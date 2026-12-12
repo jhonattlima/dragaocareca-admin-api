@@ -68,3 +68,9 @@ application workflow validates its candidate and requests an allowlisted slot
 switch through this API-owned interface. Both apps use a common GitHub Actions
 concurrency group and the server-side lock, then compare the live public
 `/.well-known/release.json` identity to the immutable build SHA.
+
+The root aliases `/guilda` and `/taverna` use an explicit `*` matcher in their
+`redir` directives because a slash-prefixed first argument is parsed as an
+optional path matcher. The Caddy workflow adapts the config to JSON and asserts
+that those exact paths return the intended `Location` values; syntax validation
+alone would not catch a valid but semantically incorrect redirect.

@@ -6,7 +6,8 @@ dragaocareca.com {
 	# Guilda e seus callbacks ficam no mesmo domínio. O alias legível /guilda
 	# encaminha ao caminho canônico da aplicação (/membros).
 	handle /guilda {
-		redir /membros/ 302
+		# The explicit wildcard disambiguates the path destination from an inline matcher.
+		redir * /membros/ 302
 	}
 	handle /guilda/.well-known/release.json {
 		rewrite * /.well-known/release.json
@@ -20,7 +21,7 @@ dragaocareca.com {
 	# A UI da Taverna vive na Guilda. O websocket usa um prefixo reservado e
 	# Caddy o remove antes de encaminhar ao servidor Colyseus independente.
 	handle /taverna {
-		redir /membros/taverna 302
+		redir * /membros/taverna 302
 	}
 	handle /taverna-ws {
 		reverse_proxy taverna:2567
