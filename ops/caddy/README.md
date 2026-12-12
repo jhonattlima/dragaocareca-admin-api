@@ -67,7 +67,9 @@ and confirm both OAuth callback paths reach the Guild app and return its
 expected login error redirect when called without OAuth state. The login page
 must also render both Google and Telegram sign-in forms. This catches routing
 regressions that Caddy syntax validation alone cannot detect, without creating
-OAuth flow records or modifying member data.
+OAuth flow records or modifying member data. On the VPS, it also compares each
+public release SHA and Caddy upstream against the promoted blue/green slot state,
+so a healthy but stale opposite slot cannot pass as the current release.
 
 ```bash
 deploy-caddy.sh --switch-site blue|green|legacy
