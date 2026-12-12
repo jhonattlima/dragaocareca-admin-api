@@ -58,6 +58,11 @@ if validation or reload fails. `legacy` targets are available for rollback to
 the containers that are currently serving the production routes: `site-v2` and
 `guild-v2` on `dragaocareca_private`.
 
+The Caddy release script reloads the mounted Caddyfile after copying it, even
+when Compose reuses the existing container. It then checks that `/guilda` and
+`/taverna` return their expected canonical redirects. This catches changes that
+pass validation but were not loaded by the running process.
+
 ```bash
 deploy-caddy.sh --switch-site blue|green|legacy
 deploy-caddy.sh --switch-guild blue|green
