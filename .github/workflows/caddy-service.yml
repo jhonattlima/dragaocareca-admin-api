@@ -38,6 +38,8 @@ jobs:
             -v "$PWD/ops/caddy/Caddyfile.production:/etc/caddy/Caddyfile:ro" \
             -v "$PWD/ops/caddy/routes:/etc/caddy/state:ro" \
             caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - name: Validate route smoke script syntax
+        run: bash -n ops/caddy/deploy-caddy.sh && bash -n ops/caddy/verify-production-routes.sh
       - name: Verify canonical alias redirects
         run: |
           docker run --rm \
@@ -82,7 +84,7 @@ jobs:
           set -Eeuo pipefail
           ssh_args=(-o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o ConnectTimeout=20 -o ConnectionAttempts=3 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -i "$RUNNER_TEMP/vps.key")
           ssh "${ssh_args[@]}" "$VPS_USER@$VPS_HOST" 'mkdir -p /srv/dragaocareca/admin-api-standalone/caddy/routes'
-          scp "${ssh_args[@]}" ops/caddy/Caddyfile.production ops/caddy/docker-compose.caddy.yml ops/caddy/deploy-caddy.sh "$VPS_USER@$VPS_HOST:/srv/dragaocareca/admin-api-standalone/caddy/"
+          scp "${ssh_args[@]}" ops/caddy/Caddyfile.production ops/caddy/docker-compose.caddy.yml ops/caddy/deploy-caddy.sh ops/caddy/verify-production-routes.sh "$VPS_USER@$VPS_HOST:/srv/dragaocareca/admin-api-standalone/caddy/"
           scp "${ssh_args[@]}" ops/caddy/routes/*.caddy "$VPS_USER@$VPS_HOST:/srv/dragaocareca/admin-api-standalone/caddy/routes/"
       - name: Validate and deploy Caddy only
         env:
@@ -92,4 +94,4 @@ jobs:
           set -Eeuo pipefail
           ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o ConnectTimeout=20 -o ConnectionAttempts=3 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -i "$RUNNER_TEMP/vps.key" \
             "$VPS_USER@$VPS_HOST" \
-            'chmod +x /srv/dragaocareca/admin-api-standalone/caddy/deploy-caddy.sh && ADMIN_API_CADDY_RUNTIME_DIR=/srv/dragaocareca/admin-api-standalone/caddy /srv/dragaocareca/admin-api-standalone/caddy/deploy-caddy.sh --validate && ADMIN_API_CADDY_RUNTIME_DIR=/srv/dragaocareca/admin-api-standalone/caddy /srv/dragaocareca/admin-api-standalone/caddy/deploy-caddy.sh --deploy'
+            'chmod +x /srv/dragaocareca/admin-api-standalone/caddy/deploy-caddy.sh /srv/dragaocareca/admin-api-standalone/caddy/verify-production-routes.sh && ADMIN_API_CADDY_RUNTIME_DIR=/srv/dragaocareca/admin-api-standalone/caddy /srv/dragaocareca/admin-api-standalone/caddy/deploy-caddy.sh --validate && ADMIN_API_CADDY_RUNTIME_DIR=/srv/dragaocareca/admin-api-standalone/caddy /srv/dragaocareca/admin-api-standalone/caddy/deploy-caddy.sh --deploy'

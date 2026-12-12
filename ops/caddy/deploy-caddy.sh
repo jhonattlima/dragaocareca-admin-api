@@ -31,15 +31,9 @@ reload_active_config() {
   docker exec "$CURRENT_CONTAINER" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile || die "active Caddy config reload failed"
 }
 
-verify_root_redirect() {
-  local source="$1" destination="$2" actual expected
-  expected="302 https://dragaocareca.com$destination"
-  actual="$(curl --silent --show-error --output /dev/null --write-out '%{http_code} %{redirect_url}' "https://dragaocareca.com$source")" || die "HTTPS redirect smoke failed for $source"
-  [[ "$actual" == "$expected" ]] || die "unexpected redirect for $source: expected '$expected', got '$actual'"
-}
-
 [[ -f "$ROOT/Caddyfile.production" ]] || die "missing $ROOT/Caddyfile.production"
 [[ -f "$ROOT/docker-compose.caddy.yml" ]] || die "missing $ROOT/docker-compose.caddy.yml"
+[[ -f "$ROOT/verify-production-routes.sh" ]] || die "missing $ROOT/verify-production-routes.sh"
 [[ -f "$ROOT/routes/site.caddy" && -f "$ROOT/routes/guild.caddy" ]] || die "missing default route snippets"
 mkdir -p "$ROOT/state"
 for app in site guild; do
@@ -99,13 +93,7 @@ case "${1:-}" in
     "${COMPOSE[@]}" up -d --no-deps caddy
     wait_for_healthy
     reload_active_config
-    curl --fail --silent --show-error --max-time 15 https://dragaocareca.com/ -o /dev/null || die "HTTPS smoke failed for site"
-    curl --fail --silent --show-error --max-time 15 https://www.dragaocareca.com/ -o /dev/null || die "HTTPS smoke failed for www site"
-    curl --fail --silent --show-error --max-time 15 https://admin.dragaocareca.com/login -o /dev/null || die "HTTPS smoke failed for Admin UI"
-    curl --fail --silent --show-error --max-time 15 https://api.dragaocareca.com/health -o /dev/null || die "HTTPS smoke failed for API"
-    curl --fail --silent --show-error --max-time 15 https://feed.dragaocareca.com/ -o /dev/null || die "HTTPS smoke failed for feed"
-    verify_root_redirect /guilda /membros/
-    verify_root_redirect /taverna /membros/taverna
+    bash "$ROOT/verify-production-routes.sh" || die "production route smoke checks failed"
     trap - EXIT
     ;;
   --rollback)

@@ -59,9 +59,15 @@ the containers that are currently serving the production routes: `site-v2` and
 `guild-v2` on `dragaocareca_private`.
 
 The Caddy release script reloads the mounted Caddyfile after copying it, even
-when Compose reuses the existing container. It then checks that `/guilda` and
-`/taverna` return their expected canonical redirects. This catches changes that
-pass validation but were not loaded by the running process.
+when Compose reuses the existing container. It then runs
+`verify-production-routes.sh` against the public URLs. The smoke checks require
+successful responses from the Site, `/login`, `/membros`, Taverna, Admin UI,
+API, feed, media and analytics; verify the `/guilda` and `/taverna` redirects;
+and confirm both OAuth callback paths reach the Guild app and return its
+expected login error redirect when called without OAuth state. The login page
+must also render both Google and Telegram sign-in forms. This catches routing
+regressions that Caddy syntax validation alone cannot detect, without creating
+OAuth flow records or modifying member data.
 
 ```bash
 deploy-caddy.sh --switch-site blue|green|legacy
