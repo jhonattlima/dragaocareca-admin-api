@@ -25,7 +25,7 @@ endpoint and analytics/Guild/Taverna ownership is resolved.
 
 ## Manual operations
 
-The deployment workflow copies only these Caddy files to
+The deployment workflow copies only these Caddy files and route snippets to
 `/srv/dragaocareca/admin-api-standalone/caddy`; the host never needs a checked
 out Git repository or a secret env file for this configuration.
 
@@ -36,3 +36,35 @@ ADMIN_API_CADDY_RUNTIME_DIR=/srv/dragaocareca/admin-api-standalone/caddy bash de
 
 The GitHub workflow uses the same `--validate` and `--deploy` entry points. It
 does not invoke the Admin API release workflow or restart API/worker services.
+
+## Canonical-domain route contract
+
+`dragaocareca.com` remains the public listener. `/guilda` redirects to the
+Guild namespace at `/membros`; Guild login, OAuth callbacks, API, static assets,
+and the members area are routed to the independently deployed Guild runtime.
+The Taverna page lives at `/membros/taverna`; its static files remain under
+`/taverna/*` on Guild, while `/taverna-ws/*` is the same-origin WebSocket path
+proxied to the independent `dragaocareca_taverna` network. The public Site
+remains the default handler. Feed, API, Admin UI,
+media, and analytics retain their existing hosts and routes.
+
+The versioned defaults are `routes/site.caddy` and `routes/guild.caddy`. On
+first deploy, `deploy-caddy.sh` copies these to the persistent, host-mounted
+`state/site.caddy` and `state/guild.caddy` files. Later API/Caddy releases copy
+only defaults and never overwrite live state. Site V2 and Guild adapters use only
+the allowlisted route commands below. Both acquire `state/routes.lock`, validate
+the complete active Caddyfile, reload Caddy, and restore the previous snippet
+if validation or reload fails. `legacy` targets are available for rollback to
+the containers that are currently serving the production routes: `site-v2` and
+`guild-v2` on `dragaocareca_private`.
+
+```bash
+deploy-caddy.sh --switch-site blue|green|legacy
+deploy-caddy.sh --switch-guild blue|green
+```
+
+Never edit the active Caddyfile from an application release workflow. The
+application workflow validates its candidate and requests an allowlisted slot
+switch through this API-owned interface. Both apps use a common GitHub Actions
+concurrency group and the server-side lock, then compare the live public
+`/.well-known/release.json` identity to the immutable build SHA.

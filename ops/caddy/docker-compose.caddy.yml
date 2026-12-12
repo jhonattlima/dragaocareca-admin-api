@@ -12,11 +12,13 @@ services:
       - "443:443"
     volumes:
       - ./Caddyfile.production:/etc/caddy/Caddyfile:ro
+      - ./state:/etc/caddy/state:ro
       - caddy_data:/data
       - caddy_config:/config
     networks:
       - private
       - admin_ui_edge
+      - taverna
     healthcheck:
       test: ["CMD-SHELL", "caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1"]
       interval: 5s
@@ -30,6 +32,9 @@ networks:
     external: true
   admin_ui_edge:
     name: dragaocareca_admin_ui_edge
+    external: true
+  taverna:
+    name: dragaocareca_taverna
     external: true
 
 volumes:

@@ -1,4 +1,44 @@
-www.dragaocareca.com, dragaocareca.com {
+www.dragaocareca.com {
+	redir https://dragaocareca.com{uri} permanent
+}
+
+dragaocareca.com {
+	# Guilda e seus callbacks ficam no mesmo domínio. O alias legível /guilda
+	# encaminha ao caminho canônico da aplicação (/membros).
+	handle /guilda {
+		redir /membros/ 302
+	}
+	handle /guilda/.well-known/release.json {
+		rewrite * /.well-known/release.json
+		import /etc/caddy/state/guild.caddy
+	}
+	handle_path /guilda/* {
+		rewrite * /membros{path}
+		import /etc/caddy/state/guild.caddy
+	}
+
+	# A UI da Taverna vive na Guilda. O websocket usa um prefixo reservado e
+	# Caddy o remove antes de encaminhar ao servidor Colyseus independente.
+	handle /taverna {
+		redir /membros/taverna 302
+	}
+	handle /taverna-ws {
+		reverse_proxy taverna:2567
+	}
+	handle_path /taverna-ws/* {
+		reverse_proxy taverna:2567
+	}
+
+	# As rotas específicas da Guilda devem preceder as rotas públicas genéricas.
+	@site_api path /api/health /api/art* /api/wiki-scrolls*
+	handle @site_api {
+		import /etc/caddy/state/site.caddy
+	}
+	@guild path /membros /membros/* /login /login/* /auth/* /t/* /admin /admin/* /app/* /portal/* /portraits/* /_guild/* /taverna/* /sw.js /crest.svg /hero.svg /dragao-careca.jpg /coelhicornio.png /api/*
+	handle @guild {
+		import /etc/caddy/state/guild.caddy
+	}
+
 	handle /analytics/script.js {
 		rewrite * /script.js
 		reverse_proxy umami:3000
@@ -14,7 +54,7 @@ www.dragaocareca.com, dragaocareca.com {
 	}
 
 	handle {
-		reverse_proxy site-v2:4321
+		import /etc/caddy/state/site.caddy
 	}
 }
 
