@@ -40,32 +40,72 @@ for app in site guild; do
   [[ -e "$ROOT/state/$app.caddy" ]] || cp "$ROOT/routes/$app.caddy" "$ROOT/state/$app.caddy"
 done
 
-switch_route() {
-  local app="$1" slot="$2" service container route backup
+resolve_upstream() {
+  local app="$1" slot="$2" service container
   case "$app:$slot" in
-    site:blue) service=site-v2-blue; container=dragaocareca-site-v2-blue; route="$ROOT/state/site.caddy" ;;
-    site:green) service=site-v2-green; container=dragaocareca-site-v2-green; route="$ROOT/state/site.caddy" ;;
-    site:legacy) service=site-v2; container=dragaocareca-site-v2-1; route="$ROOT/state/site.caddy" ;;
-    guild:blue) service=guild-v2-blue; container=dragaocareca-guild-v2-blue; route="$ROOT/state/guild.caddy" ;;
-    guild:green) service=guild-v2-green; container=dragaocareca-guild-v2-green; route="$ROOT/state/guild.caddy" ;;
-    guild:legacy) service=guild-v2; container=dragaocareca-guild-v2-1; route="$ROOT/state/guild.caddy" ;;
+    site:blue) service=site-v2-blue; container=dragaocareca-site-v2-blue ;;
+    site:green) service=site-v2-green; container=dragaocareca-site-v2-green ;;
+    site:legacy) service=site-v2; container=dragaocareca-site-v2-1 ;;
+    guild:blue) service=guild-v2-blue; container=dragaocareca-guild-v2-blue ;;
+    guild:green) service=guild-v2-green; container=dragaocareca-guild-v2-green ;;
+    guild:legacy) service=guild-v2; container=dragaocareca-guild-v2-1 ;;
+    guild:site-blue) service=site-v2-blue; container=dragaocareca-site-v2-blue ;;
+    guild:site-green) service=site-v2-green; container=dragaocareca-site-v2-green ;;
     *) die "unsupported route slot: $app/$slot" ;;
   esac
+  printf '%s %s\n' "$service" "$container"
+}
+
+assert_healthy() {
+  local container="$1" health
   [[ "$(docker inspect --format '{{.State.Running}}' "$container" 2>/dev/null || true)" == true ]] || die "$container is not running"
-  local health
   health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$container")"
   [[ "$health" == healthy ]] || die "$container is not healthy ($health)"
+}
+
+switch_routes() {
+  local site_slot="$1" guild_slot="$2" site_route="$ROOT/state/site.caddy" guild_route="$ROOT/state/guild.caddy"
+  local site_backup="$ROOT/state/site.caddy.previous" guild_backup="$ROOT/state/guild.caddy.previous"
+  local site_pair guild_pair site_service guild_service site_container guild_container
+  site_pair="$(resolve_upstream site "$site_slot")"
+  guild_pair="$(resolve_upstream guild "$guild_slot")"
+  read -r site_service site_container <<< "$site_pair"
+  read -r guild_service guild_container <<< "$guild_pair"
+  assert_healthy "$site_container"
+  [[ "$guild_container" == "$site_container" ]] || assert_healthy "$guild_container"
   mkdir -p "$ROOT/state"
   exec 9>"$ROOT/state/routes.lock"
   flock -x 9
-  backup="$ROOT/state/$(basename "$route").previous"
+  cp "$site_route" "$site_backup"
+  cp "$guild_route" "$guild_backup"
+  printf 'reverse_proxy %s:4321\n' "$site_service" > "$site_route"
+  printf 'reverse_proxy %s:4321\n' "$guild_service" > "$guild_route"
+  if ! docker exec "$CURRENT_CONTAINER" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile ||
+     ! docker exec "$CURRENT_CONTAINER" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile; then
+    cp "$site_backup" "$site_route"
+    cp "$guild_backup" "$guild_route"
+    docker exec "$CURRENT_CONTAINER" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile || true
+    die "combined route switch failed; previous Site and Guild upstreams restored"
+  fi
+  printf 'Site and Guild routes now point to %s:4321 and %s:4321\n' "$site_service" "$guild_service"
+}
+
+switch_route() {
+  local app="$1" slot="$2" route="$ROOT/state/$app.caddy" backup="$ROOT/state/$app.caddy.previous"
+  local pair service container
+  pair="$(resolve_upstream "$app" "$slot")"
+  read -r service container <<< "$pair"
+  assert_healthy "$container"
+  mkdir -p "$ROOT/state"
+  exec 9>"$ROOT/state/routes.lock"
+  flock -x 9
   cp "$route" "$backup"
   printf 'reverse_proxy %s:4321\n' "$service" > "$route"
   if ! docker exec "$CURRENT_CONTAINER" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile ||
      ! docker exec "$CURRENT_CONTAINER" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile; then
     cp "$backup" "$route"
     docker exec "$CURRENT_CONTAINER" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile || true
-    die "route switch failed; previous upstream restored"
+    die "$app route switch failed; previous upstream restored"
   fi
   printf '%s route now points to %s:4321\n' "$app" "$service"
 }
@@ -111,7 +151,15 @@ case "${1:-}" in
     [[ $# -eq 2 ]] || die "usage: $0 --switch-guild blue|green|legacy"
     switch_route guild "$2"
     ;;
+  --switch-site-guild)
+    [[ $# -eq 2 && "$2" =~ ^(blue|green)$ ]] || die "usage: $0 --switch-site-guild blue|green"
+    switch_routes "$2" "site-$2"
+    ;;
+  --switch-routes)
+    [[ $# -eq 3 ]] || die "usage: $0 --switch-routes <site-slot> <guild-slot>"
+    switch_routes "$2" "$3"
+    ;;
   *)
-    die "usage: $0 --validate|--deploy|--rollback|--status|--switch-site blue|green|legacy|--switch-guild blue|green|legacy"
+    die "usage: $0 --validate|--deploy|--rollback|--status|--switch-site blue|green|legacy|--switch-guild blue|green|legacy|--switch-site-guild blue|green|--switch-routes <site-slot> <guild-slot>"
     ;;
 esac

@@ -40,12 +40,14 @@ does not invoke the Admin API release workflow or restart API/worker services.
 ## Canonical-domain route contract
 
 `dragaocareca.com` remains the public listener. `/guilda` redirects to the
-Guild namespace at `/membros`; Guild login, OAuth callbacks, API, static assets,
-and the members area are routed to the independently deployed Guild runtime.
-The Taverna page lives at `/membros/taverna`; its static files remain under
-`/taverna/*` on Guild, while `/taverna-ws/*` is the same-origin WebSocket path
-proxied to the independent `dragaocareca_taverna` network. The public Site
-remains the default handler. Feed, API, Admin UI,
+Guild namespace at `/membros`. Site and Guild paths use one Site V2 Astro
+runtime and are promoted together; their route snippets point to the same
+blue/green service after integration. The old Guild runtime remains a valid
+`guild-v2` rollback target until its separate container is intentionally
+retired. The Taverna page lives at `/membros/taverna`; its static files remain
+under `/taverna/*` on the unified Site/Guild app, while `/taverna-ws/*` is the
+same-origin WebSocket path proxied to the independent
+`dragaocareca_taverna` network. Feed, API, Admin UI,
 media, and analytics retain their existing hosts and routes.
 
 The versioned defaults are `routes/site.caddy` and `routes/guild.caddy`. On
@@ -69,11 +71,16 @@ must also render both Google and Telegram sign-in forms. This catches routing
 regressions that Caddy syntax validation alone cannot detect, without creating
 OAuth flow records or modifying member data. On the VPS, it also compares each
 public release SHA and Caddy upstream against the promoted blue/green slot state,
-so a healthy but stale opposite slot cannot pass as the current release.
+so a healthy but stale opposite slot cannot pass as the current release. The
+unified release uses `--switch-site-guild blue|green` to validate both target
+containers and update both route snippets under one lock/reload. The legacy
+`--switch-site` and `--switch-guild` commands remain for recovery operations.
 
 ```bash
 deploy-caddy.sh --switch-site blue|green|legacy
 deploy-caddy.sh --switch-guild blue|green
+deploy-caddy.sh --switch-site-guild blue|green
+deploy-caddy.sh --switch-routes <site-slot> <guild-slot>
 ```
 
 Never edit the active Caddyfile from an application release workflow. The

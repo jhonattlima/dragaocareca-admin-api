@@ -40,6 +40,8 @@ jobs:
             caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
       - name: Validate route smoke script syntax
         run: bash -n ops/caddy/deploy-caddy.sh && bash -n ops/caddy/verify-production-routes.sh
+      - name: Test paired Site/Guild route promotion and rollback
+        run: node --test tests/caddy-route-switch.test.mjs
       - name: Verify canonical alias redirects
         run: |
           docker run --rm \
