@@ -384,7 +384,7 @@ export const config = {
       path.resolve(process.cwd(), "data", "public", "contacts.json"),
   },
   guild: {
-    allowedOrigins: (process.env.GUILD_ALLOWED_ORIGINS ?? "https://guilda-v2.76.13.229.58.nip.io").split(",").map(value => {
+    allowedOrigins: (process.env.GUILD_ALLOWED_ORIGINS ?? "https://dragaocareca.com,https://guilda-v2.76.13.229.58.nip.io,https://guilda.dragaocareca.com").split(",").map(value => {
       const url = new URL(value.trim());
       if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new Error('GUILD_ALLOWED_ORIGINS must contain exact HTTP(S) origins');
       return url.origin;
