@@ -12,6 +12,10 @@ on:
       - '.github/workflows/caddy-service.yml'
   workflow_dispatch:
 
+concurrency:
+  group: dragaocareca-production-route-promotion
+  cancel-in-progress: false
+
 permissions: {}
 
 jobs:
@@ -27,10 +31,12 @@ jobs:
         run: |
           docker run --rm \
             -v "$PWD/ops/caddy/Caddyfile.production:/etc/caddy/Caddyfile" \
+            -v "$PWD/ops/caddy/routes:/etc/caddy/state:ro" \
             caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d caddy fmt --overwrite /etc/caddy/Caddyfile
           git diff --exit-code -- ops/caddy/Caddyfile.production
           docker run --rm \
             -v "$PWD/ops/caddy/Caddyfile.production:/etc/caddy/Caddyfile:ro" \
+            -v "$PWD/ops/caddy/routes:/etc/caddy/state:ro" \
             caddy:2.10-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
       - name: Validate independent Caddy Compose project
         run: docker compose -f ops/caddy/docker-compose.caddy.yml config --quiet
@@ -66,8 +72,9 @@ jobs:
         run: |
           set -Eeuo pipefail
           ssh_args=(-o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o ConnectTimeout=20 -o ConnectionAttempts=3 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -i "$RUNNER_TEMP/vps.key")
-          ssh "${ssh_args[@]}" "$VPS_USER@$VPS_HOST" 'mkdir -p /srv/dragaocareca/admin-api-standalone/caddy'
+          ssh "${ssh_args[@]}" "$VPS_USER@$VPS_HOST" 'mkdir -p /srv/dragaocareca/admin-api-standalone/caddy/routes'
           scp "${ssh_args[@]}" ops/caddy/Caddyfile.production ops/caddy/docker-compose.caddy.yml ops/caddy/deploy-caddy.sh "$VPS_USER@$VPS_HOST:/srv/dragaocareca/admin-api-standalone/caddy/"
+          scp "${ssh_args[@]}" ops/caddy/routes/*.caddy "$VPS_USER@$VPS_HOST:/srv/dragaocareca/admin-api-standalone/caddy/routes/"
       - name: Validate and deploy Caddy only
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
