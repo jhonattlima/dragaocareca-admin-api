@@ -87,10 +87,19 @@ jobs:
         run: |
           set -Eeuo pipefail
           ssh_args=(-o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o ConnectTimeout=20 -o ConnectionAttempts=3 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -i "$RUNNER_TEMP/vps.key")
-          ssh "${ssh_args[@]}" "$VPS_USER@$VPS_HOST" 'mkdir -p /srv/dragaocareca/admin-api-standalone/caddy/routes'
-          scp "${ssh_args[@]}" ops/caddy/Caddyfile.production ops/caddy/docker-compose.caddy.yml ops/caddy/deploy-caddy.sh ops/caddy/verify-production-routes.sh "$VPS_USER@$VPS_HOST:/srv/dragaocareca/admin-api-standalone/caddy/"
-          scp "${ssh_args[@]}" ops/caddy/routes/*.caddy "$VPS_USER@$VPS_HOST:/srv/dragaocareca/admin-api-standalone/caddy/routes/"
-          scp "${ssh_args[@]}" ops/ensure-private-network.sh "$VPS_USER@$VPS_HOST:/srv/dragaocareca/admin-api-standalone/"
+          retry_idempotent_transfer() {
+            local attempt
+            for attempt in 1 2 3; do
+              if "$@"; then return 0; fi
+              if (( attempt == 3 )); then return 1; fi
+              echo "SSH file transfer attempt $attempt failed; retrying in 15 seconds" >&2
+              sleep 15
+            done
+          }
+          retry_idempotent_transfer ssh "${ssh_args[@]}" "$VPS_USER@$VPS_HOST" 'mkdir -p /srv/dragaocareca/admin-api-standalone/caddy/routes'
+          retry_idempotent_transfer scp "${ssh_args[@]}" ops/caddy/Caddyfile.production ops/caddy/docker-compose.caddy.yml ops/caddy/deploy-caddy.sh ops/caddy/verify-production-routes.sh "$VPS_USER@$VPS_HOST:/srv/dragaocareca/admin-api-standalone/caddy/"
+          retry_idempotent_transfer scp "${ssh_args[@]}" ops/caddy/routes/*.caddy "$VPS_USER@$VPS_HOST:/srv/dragaocareca/admin-api-standalone/caddy/routes/"
+          retry_idempotent_transfer scp "${ssh_args[@]}" ops/ensure-private-network.sh "$VPS_USER@$VPS_HOST:/srv/dragaocareca/admin-api-standalone/"
       - name: Validate and deploy Caddy only
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
