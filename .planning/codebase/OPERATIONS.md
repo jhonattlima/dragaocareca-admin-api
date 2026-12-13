@@ -61,6 +61,18 @@ Provider keys and selection are server-side only. WhisperX remains only for opti
 
 The production RSS feed guides the summary prompt's style but is never fetched by a job and is not factual input. Status snapshots expose the provider actually used for transcript, summary, and hashtag authoring; the UI must not infer it from configuration.
 
+## Post-promotion disk cleanup
+
+The independent Admin API release workflow may retire the stopped legacy API
+container after the newly promoted combined runtime passes `/ready`, and only
+when the filesystem has less than 5 GiB free. It removes the container without
+`-v`; database, media, generated files, runtime health state, and mounted
+directories remain. Its image is removed only by exact image ID and only if no
+other container references it. This is a space-pressure cleanup, not a
+blue-green slot switch: the API and its internal workers remain one combined
+runtime. Once the legacy container is retired, use an immutable image release
+to roll back instead of expecting that container to be startable.
+
 ## Meta social-publication configuration and recovery
 
 Production Facebook/Instagram publication is configured with
