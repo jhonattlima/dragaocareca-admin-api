@@ -89,29 +89,30 @@ const hexColorToRgb = (value: string): [number, number, number] => {
 const colorChannelExpression = (start: number, end: number): string =>
   start === end ? String(start) : `${start}+(${end - start})*X/W`;
 
-const splitCaptionWords = (words: TrailerTimedWord[]): TrailerTimedWord[][][] => {
-  const lines: TrailerTimedWord[][] = [];
-  let line: TrailerTimedWord[] = [];
-  let length = 0;
-  for (const word of words) {
-    const cleanText = safeAssText(word.text);
-    if (!cleanText) continue;
-    const nextLength = length + (line.length ? 1 : 0) + cleanText.length;
-    if (line.length && nextLength > TRAILER_RENDER_VISUAL_PROFILE.captions.maxCharactersPerLine) {
-      lines.push(line);
-      line = [];
-      length = 0;
+const fitCaptionPhrase = (text: string): { fontSize: number; lines: string[] } => {
+  const options = [
+    { fontSize: TRAILER_RENDER_VISUAL_PROFILE.captions.fontSize, maxCharacters: 24, maxLines: 2 },
+    { fontSize: 55, maxCharacters: 33, maxLines: 3 },
+    { fontSize: 40, maxCharacters: 45, maxLines: 4 },
+  ];
+  for (const option of options) {
+    const lines: string[] = [];
+    let line = "";
+    for (const word of text.split(/\s+/u)) {
+      const candidate = line ? `${line} ${word}` : word;
+      if (line && candidate.length > option.maxCharacters) {
+        lines.push(line);
+        line = word;
+      } else {
+        line = candidate;
+      }
     }
-    line.push({ ...word, text: cleanText });
-    length += (line.length > 1 ? 1 : 0) + cleanText.length;
+    if (line) lines.push(line);
+    if (lines.length <= option.maxLines && lines.every((value) => value.length <= option.maxCharacters)) {
+      return { fontSize: option.fontSize, lines };
+    }
   }
-  if (line.length) lines.push(line);
-
-  const events: TrailerTimedWord[][][] = [];
-  for (let index = 0; index < lines.length; index += TRAILER_RENDER_VISUAL_PROFILE.captions.maxLines) {
-    events.push(lines.slice(index, index + TRAILER_RENDER_VISUAL_PROFILE.captions.maxLines));
-  }
-  return events;
+  throw new Error("Caption phrase exceeds the safe subtitle area");
 };
 
 export const buildTrailerAssCaptions = (cues: TrailerCaptionCue[]): string => {
@@ -121,12 +122,14 @@ export const buildTrailerAssCaptions = (cues: TrailerCaptionCue[]): string => {
     "ScriptType: v4.00+",
     `PlayResX: ${profile.width}`,
     `PlayResY: ${profile.height}`,
+    // Every phrase is wrapped and sized before emission. Disable implicit
+    // reflow so rendering is deterministic across ffmpeg/libass versions.
     "WrapStyle: 2",
     "ScaledBorderAndShadow: yes",
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Reels,${profile.captions.fontName},${profile.captions.fontSize},${profile.captions.primaryColor},${profile.captions.secondaryColor},${profile.captions.outlineColor},&H80000000,-1,0,0,0,95,100,0,0,1,${profile.captions.outlinePx},0,2,${profile.captions.horizontalPadding},${profile.captions.horizontalPadding},35,1`,
+    `Style: Reels,${profile.captions.fontName},${profile.captions.fontSize},${profile.captions.primaryColor},${profile.captions.secondaryColor},${profile.captions.outlineColor},&H80000000,-1,0,0,0,95,100,0,0,1,${profile.captions.outlinePx},0,2,${profile.captions.horizontalPadding},${profile.captions.horizontalPadding},${profile.height - profile.captions.anchorY},1`,
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, Effect, Text",
@@ -138,21 +141,14 @@ export const buildTrailerAssCaptions = (cues: TrailerCaptionCue[]): string => {
       Number.isFinite(word.startSeconds) && Number.isFinite(word.endSeconds) &&
       word.startSeconds >= 0 && word.endSeconds > word.startSeconds && safeAssText(word.text)
     );
-    for (const eventLines of splitCaptionWords(words)) {
-      const eventWords = eventLines.flat();
-      if (!eventWords.length) continue;
-      const start = eventWords[0].startSeconds;
-      const end = eventWords[eventWords.length - 1].endSeconds;
-      const text = eventLines
-        .map((line) => line
-          .map((word, index) => {
-            const nextWord = line[index + 1];
-            const duration = Math.max(1, Math.round(((nextWord?.startSeconds ?? word.endSeconds) - word.startSeconds) * 100));
-            return `{\\kf${duration}}${safeAssText(word.text)}`;
-          })
-          .join(" "))
-        .join("\\N");
-      events.push(`Dialogue: 0,${formatAssTime(start)},${formatAssTime(end)},Reels,,0,0,,{\\an2\\pos(${profile.width / 2},${profile.captions.anchorY})}${text}`);
+    for (const phrase of words) {
+      const fit = fitCaptionPhrase(safeAssText(phrase.text));
+      const duration = Math.max(1, Math.round((phrase.endSeconds - phrase.startSeconds) * 100));
+      const text = `{\\fs${fit.fontSize}\\kf${duration}}${fit.lines.join("\\N")}`;
+      // Groq supplies phrase-level times, so keep one ASS event per phrase.
+      // Combining adjacent phrases into one event made later lines appear
+      // before their own cue time and allowed long phrases to escape the frame.
+      events.push(`Dialogue: 0,${formatAssTime(phrase.startSeconds)},${formatAssTime(phrase.endSeconds)},Reels,,${profile.captions.horizontalPadding},${profile.captions.horizontalPadding},,${text}`);
     }
   }
 

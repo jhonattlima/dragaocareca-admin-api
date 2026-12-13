@@ -3,9 +3,9 @@ gsd_state_version: 1.0
 milestone: v1.4
 status: Awaiting next milestone
 stopped_at: Completed 17-05-PLAN.md
-last_updated: "2026-11-06T01:28:23.942Z"
-last_activity: 2026-10-16
-last_activity_desc: "Completed fast task: corrigir renderização de convidados estruturados no feed RSS"
+last_updated: "2026-12-13T17:44:46.000Z"
+last_activity: 2026-12-13
+last_activity_desc: "Feat-03 interim: preserve Groq trailer cue precision and fix phrase caption layout; certification awaits human and capacity evidence"
 state_head: 121e4c27696772bc518893bc53b8f6364f5070d2
 progress:
   total_phases: 0
@@ -25,14 +25,14 @@ current_plan: 4
 See: .planning/PROJECT.md (updated 2026-08-21)
 
 **Core value:** Serve the public frontend with stable backend-owned data contracts so page rendering no longer depends on legacy PHP responses or client-side reconstruction rules.
-**Current focus:** Planning the next milestone; live OAuth/channel enablement and provider quota observation remain operational follow-up
+**Current focus:** Feat-03 recertification of Groq-timed trailer captions. A local feature branch now preserves fractional phrase timestamps, normalizes duplicate starts, and renders bounded phrase events. Human review and representative capacity evidence remain pending; production unsafe mode and retention configuration are unchanged.
 
 ## Current Position
 
 Phase: Milestone v1.4 complete
-Plan: —
-Status: Awaiting next milestone
-Last activity: 2026-08-21 — Milestone v1.4 completed and archived
+Plan: Feat-03 quick task — interim report in ecosystem planning
+Status: In progress on `Feat-03-recetificar-legendas-groq`; owner preview review and further Groq-specific calibration work remain
+Last activity: 2026-12-13 — Groq trailer cue precision and phrase-level caption layout were corrected locally; no production deployment/configuration change
 
 ## Accumulated Context
 
@@ -151,7 +151,7 @@ Recent decisions affecting current work:
 
 ### TD-001: Deploy remote-only transcription
 
-The application tries Gemini first for episode and trailer speech-to-text, falls back to Groq on error, and leaves the transcript available for manual correction if both fail. Faster Whisper/local CLI transcription was removed; WhisperX remains only for timed trailer-caption alignment. Production already has both provider keys and uses `EPISODE_TRANSCRIPTION_PROVIDER=gemini`; deploy after disk capacity is resolved and perform an operator-reviewed audio smoke test.
+The application tries Gemini first for episode and trailer speech-to-text, falls back to Groq on error, and leaves the transcript available for manual correction if both fail. Local ASR is not used. Trailer timed captions currently use phrase timestamps returned by Groq's hosted `whisper-large-v3-turbo` model; WhisperX/Wav2Vec calibration and alignment code is legacy and does not certify the current path. Feat-03 is replacing that evidence. Production still has `TRAILER_CAPTION_UNSAFE_TEST_MODE=true`; do not disable it until human-reviewed Groq references, target-image capacity, and a Groq-specific fail-closed gate are complete. `TRAILER_CANDIDATE_RETENTION_DAYS` remains unset pending a separate retention decision.
 
 ## Session Continuity
 

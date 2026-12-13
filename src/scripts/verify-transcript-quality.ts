@@ -18,6 +18,11 @@ assert.equal(formatTranscriptSegments([
   { start: 0, text: " Abertura." },
   { start: 65, text: " Continuação." },
 ], 120), "2:00 Abertura.\n\n3:05 Continuação.");
+assert.equal(formatTranscriptSegments([
+  { start: 0.125, text: " Precisão." },
+  { start: 1.875, text: " Mantida." },
+], 0, "milliseconds"), "0:00.125 Precisão.\n\n0:01.875 Mantida.");
+assert.deepEqual(parseTranscriptTimestamps("0:00.125 Precisão.\n\n0:01.875 Mantida.").map((segment) => segment.seconds), [0.125, 1.875]);
 assert.deepEqual(findTranscriptTimestampQualityIssues(goodTranscript, 150), []);
 assert.doesNotThrow(() => assertTranscriptTimestampQuality(goodTranscript, 150));
 

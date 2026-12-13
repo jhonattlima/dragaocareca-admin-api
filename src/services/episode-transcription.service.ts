@@ -444,6 +444,7 @@ const runCloudTranscription = async (
   provider: TranscriptionProvider,
   timestampOffsetSeconds = 0,
   inlineQuotaRetry = false,
+  preserveTimestampPrecision = false,
 ): Promise<string> => {
   if (provider === "groq") {
     const audioBytes = await fs.promises.readFile(wavPath);
@@ -470,6 +471,7 @@ const runCloudTranscription = async (
       return formatTranscriptSegments(
         body.segments.map((segment) => ({ start: segment.start ?? 0, text: segment.text ?? "" })),
         timestampOffsetSeconds,
+        preserveTimestampPrecision ? "milliseconds" : "seconds",
       );
     }
     return body.text ?? "";
@@ -483,6 +485,7 @@ export const transcribeAudioWithCloudProvider = async (
   onProgress?: (progress: number) => void,
   isCurrent: () => boolean = () => true,
   inlineQuotaRetry = false,
+  preserveTimestampPrecision = false,
 ): Promise<string> => {
   ensureTempRoot();
   const workingDir = fs.mkdtempSync(path.join(tempRoot, `${provider}-episode-`));
@@ -493,7 +496,12 @@ export const transcribeAudioWithCloudProvider = async (
   try {
     const checkpoint = await openTranscriptionCheckpoint({
       root: path.join(path.dirname(config.media.trailerCandidatesRoot), "transcription-checkpoints"),
-      audioPath, model: config.transcription.groqModel, language: config.transcription.language,
+      audioPath,
+      // Trailer transcripts retain millisecond cue starts; isolate them from
+      // episode checkpoints that intentionally keep their human-readable
+      // whole-second timestamp format.
+      model: `${config.transcription.groqModel}:${preserveTimestampPrecision ? "trailer-ms-v1" : "episode-sec-v1"}`,
+      language: config.transcription.language,
       chunkSeconds: cloudChunkDurationSeconds,
     });
     checkpoint.assertReady();
@@ -515,7 +523,9 @@ export const transcribeAudioWithCloudProvider = async (
 
       let text: string;
       try {
-        text = normalizeTranscriptText(await runCloudTranscription(chunkPath, provider, chunkStart, inlineQuotaRetry));
+        text = normalizeTranscriptText(await runCloudTranscription(
+          chunkPath, provider, chunkStart, inlineQuotaRetry, preserveTimestampPrecision,
+        ));
       } catch (error) {
         if (error instanceof TranscriptionDeferredError) {
           throw await checkpoint.defer(error.retryAt - Date.now());
@@ -525,7 +535,7 @@ export const transcribeAudioWithCloudProvider = async (
       assertTranscriptTimestampQuality(
         formatTranscriptSegments(parseTranscriptTimestamps(text).map((segment) => ({
           start: segment.seconds - chunkStart, text: segment.text,
-        }))),
+        })), 0, preserveTimestampPrecision ? "milliseconds" : "seconds"),
         durationSeconds > 0 ? Math.min(cloudChunkDurationSeconds, remainingSeconds) : 0,
       );
       await checkpoint.assertSourceUnchanged();
@@ -594,7 +604,7 @@ export const transcribeTrailerAudioSnapshot = async (
   const configurationError = getTranscriptionConfigurationError(requestedProvider);
   if (configurationError) throw new Error(configurationError);
   if (requestedProvider === "groq") {
-    const text = await serializeSpeech(() => transcribeAudioWithCloudProvider(audioPath, "groq", onProgress, undefined, true));
+    const text = await serializeSpeech(() => transcribeAudioWithCloudProvider(audioPath, "groq", onProgress, undefined, true, true));
     return { text, provider: "groq", segments: await buildTrailerTranscriptionSegments(text, audioPath) };
   }
   let provider: TranscriptionProvider = requestedProvider;
@@ -613,19 +623,38 @@ export const normalizeTrailerTranscriptionSegments = (
   transcript: string,
   duration = 0,
 ): TrailerTranscriptionSegment[] => {
-  const timestamps = parseTranscriptTimestamps(transcript)
+  const parsedTimestamps = parseTranscriptTimestamps(transcript)
     .filter((segment) => Number.isFinite(segment.seconds) && segment.text.trim())
-    .sort((a, b) => a.seconds - b.seconds);
+    .map((segment, index) => ({ ...segment, index }))
+    .sort((a, b) => a.seconds - b.seconds || a.index - b.index);
+  const timestamps: Array<{ seconds: number; text: string }> = [];
+  for (const segment of parsedTimestamps) {
+    const previous = timestamps[timestamps.length - 1];
+    if (previous && previous.seconds === segment.seconds) {
+      // Groq can emit multiple phrase segments at the same timestamp. Combine
+      // them so a duplicate start cannot create overlapping subtitle events,
+      // while preserving every recognized word.
+      previous.text = `${previous.text} ${segment.text.trim()}`.trim();
+    } else {
+      timestamps.push({ seconds: segment.seconds, text: segment.text.trim() });
+    }
+  }
   if (!timestamps.length) return [];
   return timestamps.map((segment, index) => {
     const nextStart = timestamps[index + 1]?.seconds ?? duration;
-    const safeEnd = Math.max(segment.seconds + 0.35, nextStart > segment.seconds ? nextStart - 0.05 : segment.seconds + 0.8);
+    const inferredEnd = nextStart > segment.seconds
+      ? nextStart
+      : segment.seconds + 0.8;
+    const safeEnd = duration > 0 ? Math.min(duration, inferredEnd) : inferredEnd;
     return {
       startSeconds: Math.max(0, segment.seconds),
-      endSeconds: duration > 0 ? Math.min(duration, safeEnd) : safeEnd,
+      // Keep malformed/out-of-range provider text visible to the caller. The
+      // worker's quality gate rejects it for captioning; silently dropping the
+      // cue here would lose recognized words from the private transcript.
+      endSeconds: safeEnd > segment.seconds ? safeEnd : segment.seconds + 0.8,
       text: segment.text.trim(),
     };
-  }).filter((segment) => segment.endSeconds > segment.startSeconds);
+  });
 };
 
 const buildTrailerTranscriptionSegments = async (

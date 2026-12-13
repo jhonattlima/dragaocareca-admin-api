@@ -88,6 +88,22 @@ const run = async (): Promise<void> => {
   const ass = buildTrailerAssCaptions([{ words: [{ startSeconds: 0, endSeconds: 0.5, text: "{\\an8}mal\nicious" }] }]);
   assert.equal(ass.includes("{\\an8}mal"), false, "untrusted transcript markup is neutralized before ASS interpolation");
   assert.equal(ass.includes("mal\nicious"), false, "control/newline characters cannot inject ASS events");
+  const longPhraseAss = buildTrailerAssCaptions([{ words: [{
+    startSeconds: 0,
+    endSeconds: 3,
+    text: "Quando você quer pegar uma coisa que está escondida no fundo do barco, você precisa olhar com bastante atenção.",
+  }] }]);
+  assert.match(longPhraseAss, /WrapStyle: 2/u, "caption line breaks must be explicit and deterministic");
+  assert.match(longPhraseAss, /Dialogue: 0,[^\n]+,Reels,,35,35,,/u, "each caption event must preserve its horizontal padding");
+  assert.equal(longPhraseAss.includes("\\pos("), false, "manual positioning must not bypass subtitle margins");
+  const phraseEvents = buildTrailerAssCaptions([{ words: [
+    { startSeconds: 0.125, endSeconds: 1.75, text: "Uma frase longa que deve permanecer em seu próprio evento e respeitar o espaço reservado." },
+    { startSeconds: 1.75, endSeconds: 3, text: "A segunda frase só aparece no tempo que pertence a ela." },
+  ] }]).split(/\r?\n/u).filter((line) => line.startsWith("Dialogue:"));
+  assert.equal(phraseEvents.length, 2, "each Groq phrase must keep its own timed event");
+  assert.match(phraseEvents[0], /Dialogue: 0,0:00:00\.13,0:00:01\.75/u);
+  assert.match(phraseEvents[1], /Dialogue: 0,0:00:01\.75,0:00:03\.00/u);
+  assert.ok(phraseEvents.every((line) => (line.match(/\\N/gu) ?? []).length <= 3), "phrase wrapping must stay within the reserved four-line caption area");
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.width, 1280);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.height, 1280);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.fontName, "Montserrat");
