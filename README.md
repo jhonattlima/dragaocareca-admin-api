@@ -12,18 +12,13 @@ Node.js backend for Dragao Careca admin, with SQLite episode storage, dynamic RS
 
 ## Production deployment (VPS)
 
-Production is deployed by the ecosystem deployment repository, not by copying
-this working tree or running a local server on the VPS. The VPS keeps this
-repository as a detached Git checkout under
-`/srv/dragaocareca/apps/dragaocareca-admin-api`; its revision is pinned by the
-external `/srv/dragaocareca/deploy/secrets/repositories.env` file.
-
-For a release, commit and push the API change, then ask the deployment operator
-to update the API SHA and run `deploy-git-release.sh`. The deployment script
-builds the image, preserves `/srv/dragaocareca/data`, and waits for `GET
-/health` before declaring success. Never copy `.env.production`, SQLite data,
-media, or credentials into Git. Rollback is owned by
-`/srv/dragaocareca/deploy/scripts/rollback-git-release.sh`.
+Production releases are owned by this repository's protected GitHub Actions
+workflow. Merge to `main` runs the API checks, publishes an immutable image,
+deploys a candidate, validates it, and performs the app-owned blue/green
+promotion. Caddy has its own API-owned workflow and is not restarted by an API
+release. Persistent data remains under `/srv/dragaocareca/data`; secrets stay
+on the VPS or in protected GitHub environments and never enter Git. See
+[`ops/README.md`](ops/README.md) for the live release and recovery procedures.
 
 Workspace layout:
 - `/home/jhonatt/repos/dragaocareca-ecosystem/apps/dragaocareca-admin-api`

@@ -22,7 +22,6 @@ on:
         type: choice
         options:
           - validate
-          - adopt-env
           - backup
           - candidate-rehearse
           - candidate-stop
@@ -118,7 +117,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           case "$OPERATION" in
-            adopt-env|backup|candidate-rehearse|candidate-stop|cutover|rollback|status) ;;
+            backup|candidate-rehearse|candidate-stop|cutover|rollback|status) ;;
             *) echo "Unsupported Umami operation" >&2; exit 64 ;;
           esac
           ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o ConnectTimeout=20 -o ConnectionAttempts=3 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -i "$RUNNER_TEMP/vps.key" \

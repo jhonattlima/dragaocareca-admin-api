@@ -2,26 +2,24 @@
 
 This is the versioned owner of the production Caddy routes. Caddy runs in its
 own Compose project and container release unit; changing Caddy does not rebuild
-or restart the Node API or the legacy shared Compose project. The API repository
+or restart the Node API or another application. The API repository
 owns the Compose definition, Caddyfile, validation, and release workflow. The
 ecosystem repository remains documentation-only.
 
 ## Ownership transfer
 
-The independent Compose project reuses the `dragaocareca_private` and
+The independent Compose project uses the `dragaocareca_private` and
 `dragaocareca_admin_ui_edge` networks and the `dragaocareca_caddy_data` /
 `dragaocareca_caddy_config` volumes. This keeps certificate state and Docker
 DNS upstreams intact while moving service lifecycle and source of truth away
-from `dragaocareca-deploy`. The existing Caddy container is stopped, not
-removed, during cutover; `deploy-caddy.sh --rollback` restores it if health or
-public-route smoke checks fail. Keep it available through the rollback window.
-The shared networks remain transitional dependencies until each app has an
-app-owned network or loopback endpoint.
+from the former shared deployment configuration. The former Caddy container
+was retained during cutover for rollback; the current API-owned Caddy release
+and route adapter are the active path. The shared private network is
+intentionally retained because independently deployed apps still use it.
 
-The current upstreams and public paths are copied from the deployed
-`deploy/caddy/Caddyfile.production`. Replacing them with loopback-only service
-ports is a later migration after each app exposes a stable, restricted local
-endpoint and analytics/Guild/Taverna ownership is resolved.
+The current upstreams and public paths preserve the production contract. Do
+not switch them to loopback-only service ports unless each app exposes a stable,
+restricted local endpoint and an independently planned migration validates it.
 
 ## Manual operations
 
@@ -42,9 +40,9 @@ does not invoke the Admin API release workflow or restart API/worker services.
 `dragaocareca.com` remains the public listener. `/guilda` redirects to the
 Guild namespace at `/membros`. Site and Guild paths use one Site V2 Astro
 runtime and are promoted together; their route snippets point to the same
-blue/green service after integration. The old Guild runtime remains a valid
-`guild-v2` rollback target until its separate container is intentionally
-retired. The Taverna page lives at `/membros/taverna`; its static files remain
+blue/green service. The old Guild container is retained only as a bounded
+rollback target until the shared-stack soak and retirement complete. The
+Taverna page lives at `/membros/taverna`; its static files remain
 under `/taverna/*` on the unified Site/Guild app, while `/taverna-ws/*` is the
 same-origin WebSocket path proxied to the independent
 `dragaocareca_taverna` network. Feed, API, Admin UI,
