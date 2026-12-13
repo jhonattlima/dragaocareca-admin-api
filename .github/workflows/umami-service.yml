@@ -1,0 +1,126 @@
+name: Umami service ownership
+
+on:
+  pull_request:
+    paths:
+      - 'ops/umami/**'
+      - 'ops/ensure-private-network.sh'
+      - 'tests/private-network-bootstrap.test.mjs'
+      - '.github/workflows/umami-service.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'ops/umami/**'
+      - 'ops/ensure-private-network.sh'
+      - 'tests/private-network-bootstrap.test.mjs'
+      - '.github/workflows/umami-service.yml'
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Single Umami maintenance or migration operation
+        required: true
+        type: choice
+        options:
+          - validate
+          - adopt-env
+          - backup
+          - candidate-rehearse
+          - candidate-stop
+          - cutover
+          - rollback
+          - status
+
+concurrency:
+  group: dragaocareca-umami-service
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  validate:
+    name: Validate Umami runtime and Compose
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Validate script syntax and private-network bootstrap
+        run: |
+          bash -n ops/ensure-private-network.sh
+          bash -n ops/umami/deploy-umami.sh
+          node --test tests/private-network-bootstrap.test.mjs
+      - name: Validate production and candidate Compose definitions
+        run: |
+          set -Eeuo pipefail
+          validation_root="$RUNNER_TEMP/umami-validation"
+          mkdir -p "$validation_root/postgres" "$validation_root/candidate-postgres"
+          cat > "$validation_root/runtime.env" <<'RUNTIME_ENV'
+          POSTGRES_USER=umami_ci
+          POSTGRES_PASSWORD=synthetic-ci-only
+          POSTGRES_DB=umami_ci
+          DATABASE_URL=postgresql://umami_ci:synthetic-ci-only@umami-db:5432/umami_ci
+          APP_SECRET=synthetic-ci-only
+          RUNTIME_ENV
+          cat > "$validation_root/ops.env" <<OPS_ENV
+          UMAMI_IMAGE=ghcr.io/umami-software/umami@sha256:85909afc45bdcda1917394594a087421fdbb05610fded0fa9f6fb861abb2f367
+          UMAMI_POSTGRES_IMAGE=postgres@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
+          UMAMI_ENV_FILE=$validation_root/runtime.env
+          UMAMI_POSTGRES_DATA=$validation_root/postgres
+          UMAMI_CANDIDATE_POSTGRES_DATA=$validation_root/candidate-postgres
+          UMAMI_CANDIDATE_PORT=13080
+          OPS_ENV
+          docker compose --project-name umami-ci-prod --env-file "$validation_root/ops.env" -f ops/umami/docker-compose.umami.yml config --quiet
+          docker compose --project-name umami-ci-candidate --env-file "$validation_root/ops.env" -f ops/umami/docker-compose.candidate.yml config --quiet
+
+  operate:
+    name: Run one approved Umami operation
+    needs: validate
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.operation != 'validate'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          if [[ "$VPS_SSH_KEY" == *"BEGIN "* ]]; then
+            printf '%s\n' "$VPS_SSH_KEY" | tr -d '\r' > "$RUNNER_TEMP/vps.key"
+          else
+            printf '%s' "$VPS_SSH_KEY" | base64 --decode > "$RUNNER_TEMP/vps.key"
+          fi
+          chmod 600 "$RUNNER_TEMP/vps.key"
+          install -m 600 <(printf '%s\n' "$VPS_KNOWN_HOSTS") "$RUNNER_TEMP/known_hosts"
+      - name: Transfer versioned Umami runtime files
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set -Eeuo pipefail
+          ssh_args=(-o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o ConnectTimeout=20 -o ConnectionAttempts=3 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -i "$RUNNER_TEMP/vps.key")
+          remote_root=/srv/dragaocareca/admin-api-standalone
+          ssh "${ssh_args[@]}" "$VPS_USER@$VPS_HOST" "mkdir -p '$remote_root/umami'"
+          scp "${ssh_args[@]}" ops/umami/ops.env.example "$VPS_USER@$VPS_HOST:$remote_root/umami/ops.env.example"
+          scp "${ssh_args[@]}" ops/umami/docker-compose.umami.yml ops/umami/docker-compose.candidate.yml ops/umami/deploy-umami.sh "$VPS_USER@$VPS_HOST:$remote_root/umami/"
+          scp "${ssh_args[@]}" ops/ensure-private-network.sh "$VPS_USER@$VPS_HOST:$remote_root/"
+          ssh "${ssh_args[@]}" "$VPS_USER@$VPS_HOST" "if test ! -e '$remote_root/umami/ops.env'; then install -m 600 '$remote_root/umami/ops.env.example' '$remote_root/umami/ops.env'; fi && chmod 600 '$remote_root/umami/ops.env' && chmod 700 '$remote_root/umami/deploy-umami.sh'"
+      - name: Run selected operation
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          OPERATION: ${{ inputs.operation }}
+        run: |
+          set -Eeuo pipefail
+          case "$OPERATION" in
+            adopt-env|backup|candidate-rehearse|candidate-stop|cutover|rollback|status) ;;
+            *) echo "Unsupported Umami operation" >&2; exit 64 ;;
+          esac
+          ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o ConnectTimeout=20 -o ConnectionAttempts=3 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -i "$RUNNER_TEMP/vps.key" \
+            "$VPS_USER@$VPS_HOST" \
+            "bash /srv/dragaocareca/admin-api-standalone/umami/deploy-umami.sh --$OPERATION"

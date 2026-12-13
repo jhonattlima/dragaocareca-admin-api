@@ -11,6 +11,7 @@ on:
       - 'package-lock.json'
       - 'requirements-vps.txt'
       - 'ops/docker-compose.admin-api.yml'
+      - 'ops/ensure-private-network.sh'
       - 'ops/deploy-admin-api-bluegreen.sh'
       - '.github/workflows/admin-api-release.yml'
   workflow_dispatch:
@@ -39,6 +40,7 @@ jobs:
       - run: npm run build
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: node scripts/verify-ci.cjs runtime
+      - run: node --test tests/private-network-bootstrap.test.mjs
       - run: node scripts/verify-ci.cjs catalog
       - run: node scripts/verify-ci.cjs editorial
       - run: node scripts/verify-ci.cjs publication
@@ -103,7 +105,7 @@ jobs:
           chmod 600 "$RUNNER_TEMP/vps.key"; install -m 600 <(printf '%s\n' "$VPS_KNOWN_HOSTS") "$RUNNER_TEMP/known_hosts"
           ssh_args=(-o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o ConnectTimeout=20 -o ConnectionAttempts=3 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -i "$RUNNER_TEMP/vps.key")
           ssh "${ssh_args[@]}" "$VPS_USER@$VPS_HOST" 'mkdir -p /srv/dragaocareca/admin-api-standalone'
-          scp "${ssh_args[@]}" ops/deploy-admin-api-bluegreen.sh ops/docker-compose.admin-api.yml "$VPS_USER@$VPS_HOST:/srv/dragaocareca/admin-api-standalone/"
+          scp "${ssh_args[@]}" ops/deploy-admin-api-bluegreen.sh ops/docker-compose.admin-api.yml ops/ensure-private-network.sh "$VPS_USER@$VPS_HOST:/srv/dragaocareca/admin-api-standalone/"
           {
             printf '%s\n' "$GHCR_TOKEN"
             cat <<'REMOTE_SCRIPT'

@@ -1,0 +1,48 @@
+name: dragaocareca-umami-api
+
+services:
+  umami-db:
+    image: ${UMAMI_POSTGRES_IMAGE:?Pin the validated PostgreSQL image digest}
+    restart: unless-stopped
+    init: true
+    env_file:
+      - path: ${UMAMI_ENV_FILE:?Set the private Umami runtime environment file}
+        required: true
+    volumes:
+      - ${UMAMI_POSTGRES_DATA:?Set the existing persistent PostgreSQL data directory}:/var/lib/postgresql/data
+    networks:
+      private:
+        aliases:
+          - umami-db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 15s
+
+  umami:
+    image: ${UMAMI_IMAGE:?Pin the validated Umami image digest}
+    restart: unless-stopped
+    init: true
+    env_file:
+      - path: ${UMAMI_ENV_FILE:?Set the private Umami runtime environment file}
+        required: true
+    depends_on:
+      umami-db:
+        condition: service_healthy
+    networks:
+      private:
+        aliases:
+          - umami
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/heartbeat').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 60s
+
+networks:
+  private:
+    name: dragaocareca_private
+    external: true

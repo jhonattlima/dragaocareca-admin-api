@@ -6,6 +6,10 @@ COMPOSE=(docker compose --project-name dragaocareca-admin-api --env-file "$ROOT/
 LEGACY_API="${ADMIN_API_LEGACY_CONTAINER:-dragaocareca-api-1}"
 
 die() { echo "admin-api deploy: $*" >&2; exit 1; }
+ensure_private_network() {
+  [[ -f "$ROOT/ensure-private-network.sh" ]] || die "missing $ROOT/ensure-private-network.sh"
+  bash "$ROOT/ensure-private-network.sh"
+}
 candidate_health() { curl --fail --silent --show-error --max-time 10 "http://127.0.0.1:${ADMIN_API_HTTP_PORT:-13000}/health" >/dev/null; }
 ready() { curl --fail --silent --show-error --max-time 10 "http://127.0.0.1:${ADMIN_API_HTTP_PORT:-13000}/ready" >/dev/null; }
 cleanup_obsolete() {
@@ -42,6 +46,7 @@ cleanup_obsolete() {
 case "${1:-}" in
   --candidate)
     test -f "$ROOT/ops.env" || die "missing $ROOT/ops.env"
+    ensure_private_network
     sed -i 's/^ADMIN_API_DISABLE_BACKGROUND_WORKERS=.*/ADMIN_API_DISABLE_BACKGROUND_WORKERS=true/' "$ROOT/ops.env"
     sed -i 's/^ADMIN_API_NETWORK_ALIAS=.*/ADMIN_API_NETWORK_ALIAS=api-candidate/' "$ROOT/ops.env"
     "${COMPOSE[@]}" up -d --force-recreate
@@ -55,6 +60,7 @@ case "${1:-}" in
     ;;
   --promote)
     candidate_health || die "candidate is not healthy"
+    ensure_private_network
     docker stop "$LEGACY_API" >/dev/null 2>&1 || true
     sed -i 's/^ADMIN_API_DISABLE_BACKGROUND_WORKERS=.*/ADMIN_API_DISABLE_BACKGROUND_WORKERS=false/' "$ROOT/ops.env"
     sed -i 's/^ADMIN_API_NETWORK_ALIAS=.*/ADMIN_API_NETWORK_ALIAS=api/' "$ROOT/ops.env"
@@ -64,6 +70,7 @@ case "${1:-}" in
     ;;
   --rollback)
     docker inspect "$LEGACY_API" >/dev/null 2>&1 || die "legacy rollback container $LEGACY_API was retired; deploy the previous immutable release instead"
+    ensure_private_network
     "${COMPOSE[@]}" down || true
     docker start "$LEGACY_API" >/dev/null 2>&1 || true
     ;;
