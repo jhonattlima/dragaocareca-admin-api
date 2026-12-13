@@ -96,21 +96,6 @@ case "${1:-}" in
     "${PROD[@]}" config --quiet
     "${CANDIDATE[@]}" config --quiet
     ;;
-  --adopt-env)
-    source_env="${UMAMI_LEGACY_ENV_FILE:-/srv/dragaocareca/deploy/secrets/umami.env}"
-    [[ -f "$source_env" && ! -L "$source_env" ]] || die "legacy Umami env file is missing or not a regular file"
-    [[ ! -e "$RUNTIME_ENV" ]] || die "refusing to overwrite the app-owned runtime env file"
-    mkdir -p "$(dirname "$RUNTIME_ENV")"
-    umask 077
-    temporary="$(mktemp "${RUNTIME_ENV}.tmp.XXXXXX")"
-    trap 'rm -f "$temporary"' EXIT
-    cat -- "$source_env" > "$temporary"
-    chmod 600 "$temporary"
-    ln -- "$temporary" "$RUNTIME_ENV" || die "runtime env file was created concurrently"
-    rm -- "$temporary"
-    trap - EXIT
-    echo "Umami credentials adopted with mode 0600; values were not displayed"
-    ;;
   --backup)
     require_files
     [[ "$(docker inspect --format '{{.State.Running}}' "$LEGACY_DB" 2>/dev/null || true)" == true ]] || die "legacy PostgreSQL container is not running"
@@ -199,7 +184,7 @@ case "${1:-}" in
     "${CANDIDATE[@]}" ps -a
     ;;
   *)
-    echo "usage: $0 --validate|--adopt-env|--backup|--candidate-rehearse|--candidate-stop|--cutover|--rollback|--status" >&2
+    echo "usage: $0 --validate|--backup|--candidate-rehearse|--candidate-stop|--cutover|--rollback|--status" >&2
     exit 64
     ;;
 esac

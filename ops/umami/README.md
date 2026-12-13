@@ -1,64 +1,53 @@
 # Umami runtime ownership
 
-The Admin API repository owns the Umami PostgreSQL and web containers, their
-Compose definitions, the private runtime settings template, migration tools,
-and the manual production workflow. The workflow never reads or checks out
-`dragaocareca-deploy`; it imports the existing env file once, backs up the
-existing PostgreSQL data, rehearses a restore in an isolated network, then
-cuts over the same persistent data directory. The production analytics URL
-and Caddy upstream remain unchanged.
+The Admin API repository owns Umami's PostgreSQL and web containers, Compose
+definitions, private runtime settings, maintenance tools, and the manual
+production workflow. The workflow uses only this repository. Ownership
+migration and restored-copy rehearsal are complete; the public analytics URL,
+Caddy upstream, PostgreSQL data path, and service aliases remain unchanged.
 
 ## Production state and files
 
-The runtime files live at `/srv/dragaocareca/admin-api-standalone/umami`:
+Runtime files live at `/srv/dragaocareca/admin-api-standalone/umami`:
 
-- `ops.env`: non-secret paths and pinned image digests, initially copied from
-  `ops.env.example` only when absent;
+- `ops.env`: non-secret paths and pinned image digests;
 - `runtime.env`: private PostgreSQL and Umami settings, mode `0600`;
-- both Compose files and `deploy-umami.sh`.
+- production/candidate Compose definitions and `deploy-umami.sh`.
 
-The PostgreSQL data directory remains `/srv/dragaocareca/data/umami/postgres`.
-Backups go to `/srv/dragaocareca/backups/umami`. Candidate restore data uses a
-separate directory and an isolated Docker network. Nothing removes the source
-backup, either database directory, or the stopped legacy containers.
+PostgreSQL data remains at `/srv/dragaocareca/data/umami/postgres`. Backups
+remain under `/srv/dragaocareca/backups/umami`; candidate restore data uses a
+separate directory and isolated Docker network. Stopped legacy containers and
+all database/backup paths remain available until the Phase 33 soak completes.
 
-The Umami image digest and PostgreSQL 16 image digest in `ops.env.example`
-match the images inspected on the VPS when this plan was prepared. If the VPS
-image changes before cutover, update the pins to its exact current digest and
-repeat the isolated restore rehearsal.
+Credentials belong in the VPS runtime file. Provision them securely when
+creating a fresh host; do not copy credentials into GitHub artifacts, logs, or
+this repository. The production database path must never be shared by two
+PostgreSQL writers.
 
-## Ordered migration
+## Operations
 
-Use the Admin API GitHub Actions workflow `Umami service ownership` from the
-`main` branch. Its `production` environment must require approval by an
-operator. Each dispatch performs exactly one operation, and the workflow
-prints status only; it never displays contents from `runtime.env`.
+Use the Admin API GitHub Actions workflow `Umami service ownership` from
+`main`. The protected production environment runs one selected operation per
+dispatch and prints status only:
 
-1. `adopt-env`: copies `/srv/dragaocareca/deploy/secrets/umami.env` to
-   `runtime.env` once, without replacing an existing file. This is the only
-   transitional read of the old deployment checkout.
-2. `backup`: creates a custom-format `pg_dump`, stores a SHA-256 manifest, and
-   requires at least 256 MiB free.
-3. `candidate-rehearse`: restores that backup into a separate PostgreSQL data
-   directory and checks Umami's heartbeat on loopback port 13080. This does
-   not create or alter the production private network.
-4. Review the workflow output and run `candidate-stop` to stop the rehearsal
-   containers. The candidate data remains available for investigation.
-5. `cutover`: requires a checksum-valid backup no older than 24 hours, checks
-   that the configured PostgreSQL path is the exact existing bind mount and
-   major version 16, stops the old pair, starts the API-owned pair on the
-   existing `dragaocareca_private` network, then checks container health,
-   Umami heartbeat, and the public analytics script route. A failure restores
-   the exact old containers automatically.
-6. `rollback` can restore the old pair while it remains intact. Keep the old
-   containers, old env source, database directory, candidate copy, and backup
-   through the 24-hour observation period.
+1. `backup` creates a custom-format `pg_dump` and SHA-256 manifest, requiring
+   at least 256 MiB free.
+2. `candidate-rehearse` restores the backup to a separate PostgreSQL data
+   directory and checks Umami's heartbeat on loopback port 13080.
+3. `candidate-stop` stops the isolated rehearsal containers while retaining
+   their data for investigation.
+4. `cutover` requires a checksum-valid backup younger than 24 hours, verifies
+   the exact existing bind mount and PostgreSQL major version, then starts the
+   API-owned pair on the existing private network. It checks container health,
+   heartbeat, and the public analytics script. Failure restarts the retained
+   old pair automatically.
+5. `rollback` starts the retained old pair without overwriting either database.
+   `status` reports container state without displaying environment values.
 
-Do not remove the shared Compose project, legacy env source, old containers,
-or old deployment repository as part of the Umami cutover. Phase 33 has a
-separate retirement step after the observation window and ownership checks.
+Do not remove the stopped legacy containers, database directory, candidate
+copy, or backup until the Phase 33 soak and exact-retirement gates pass.
 
-## Manual local validation
+## Validation
 
 ```bash
 bash -n ops/ensure-private-network.sh
@@ -66,6 +55,5 @@ bash -n ops/umami/deploy-umami.sh
 node --test tests/private-network-bootstrap.test.mjs
 ```
 
-The GitHub validation job also runs `docker compose config --quiet` against
-both production and isolated candidate Compose definitions using temporary,
-synthetic env files.
+The workflow also validates production and candidate Compose configurations
+with temporary synthetic environment values.
