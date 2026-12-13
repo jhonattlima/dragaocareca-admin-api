@@ -23,3 +23,10 @@
 - Use the WSL workspace layout:
   - `/home/jhonatt/repos/dragaocareca-ecosystem/apps/dragaocareca-admin-api`
   - `/home/jhonatt/repos/dragaocareca-ecosystem/apps/dragaocareca-admin-ui`
+
+## Feature identification and delivery
+
+- Before an implementation package starts, obtain the next unused ecosystem ID (`Feat-NN`) from `/home/jhonatt/repos/dragaocareca-ecosystem/.planning/FEATURE-REGISTER.md`. Use one ID across all repositories in the same cross-repository package; never guess or reuse an ID.
+- Use `Feat-NN-short-kebab-title` for the feature branch and include the same ID/title in local GSD artifacts, commits, and PR title/body.
+- Create this repository's feature branch from the latest protected remote default branch (`main`), not from another feature branch or a stale local branch.
+- Keep each independent repository's changes on its own feature branch and deliver through a PR into that repository's default branch. Merge after required review/checks pass; then delete the feature branch locally and remotely when safe.
