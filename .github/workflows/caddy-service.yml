@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - 'ops/caddy/**'
+      - 'ops/ensure-private-network.sh'
       - '.github/workflows/caddy-service.yml'
   push:
     branches: [main]
     paths:
       - 'ops/caddy/**'
+      - 'ops/ensure-private-network.sh'
       - '.github/workflows/caddy-service.yml'
   workflow_dispatch:
 
@@ -88,6 +90,7 @@ jobs:
           ssh "${ssh_args[@]}" "$VPS_USER@$VPS_HOST" 'mkdir -p /srv/dragaocareca/admin-api-standalone/caddy/routes'
           scp "${ssh_args[@]}" ops/caddy/Caddyfile.production ops/caddy/docker-compose.caddy.yml ops/caddy/deploy-caddy.sh ops/caddy/verify-production-routes.sh "$VPS_USER@$VPS_HOST:/srv/dragaocareca/admin-api-standalone/caddy/"
           scp "${ssh_args[@]}" ops/caddy/routes/*.caddy "$VPS_USER@$VPS_HOST:/srv/dragaocareca/admin-api-standalone/caddy/routes/"
+          scp "${ssh_args[@]}" ops/ensure-private-network.sh "$VPS_USER@$VPS_HOST:/srv/dragaocareca/admin-api-standalone/"
       - name: Validate and deploy Caddy only
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -96,4 +99,4 @@ jobs:
           set -Eeuo pipefail
           ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o ConnectTimeout=20 -o ConnectionAttempts=3 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -i "$RUNNER_TEMP/vps.key" \
             "$VPS_USER@$VPS_HOST" \
-            'chmod +x /srv/dragaocareca/admin-api-standalone/caddy/deploy-caddy.sh /srv/dragaocareca/admin-api-standalone/caddy/verify-production-routes.sh && ADMIN_API_CADDY_RUNTIME_DIR=/srv/dragaocareca/admin-api-standalone/caddy /srv/dragaocareca/admin-api-standalone/caddy/deploy-caddy.sh --validate && ADMIN_API_CADDY_RUNTIME_DIR=/srv/dragaocareca/admin-api-standalone/caddy /srv/dragaocareca/admin-api-standalone/caddy/deploy-caddy.sh --deploy'
+            'chmod +x /srv/dragaocareca/admin-api-standalone/caddy/deploy-caddy.sh /srv/dragaocareca/admin-api-standalone/caddy/verify-production-routes.sh && bash /srv/dragaocareca/admin-api-standalone/ensure-private-network.sh && ADMIN_API_CADDY_RUNTIME_DIR=/srv/dragaocareca/admin-api-standalone/caddy /srv/dragaocareca/admin-api-standalone/caddy/deploy-caddy.sh --validate && ADMIN_API_CADDY_RUNTIME_DIR=/srv/dragaocareca/admin-api-standalone/caddy /srv/dragaocareca/admin-api-standalone/caddy/deploy-caddy.sh --deploy'

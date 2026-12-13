@@ -7,6 +7,11 @@ LEGACY_CONTAINER=dragaocareca-caddy-1
 CURRENT_CONTAINER=dragaocareca-caddy-caddy-1
 
 die() { echo "admin-api caddy: $*" >&2; exit 1; }
+ensure_private_network() {
+  local helper="$(dirname "$ROOT")/ensure-private-network.sh"
+  [[ -f "$helper" ]] || die "missing $helper"
+  bash "$helper"
+}
 
 wait_for_healthy() {
   local status attempt
@@ -119,6 +124,7 @@ case "${1:-}" in
     "${COMPOSE[@]}" config --quiet
     ;;
   --deploy)
+    ensure_private_network
     "${COMPOSE[@]}" pull caddy
     docker inspect "$LEGACY_CONTAINER" >/dev/null 2>&1 && docker stop "$LEGACY_CONTAINER" >/dev/null || true
     rollback_on_failure() {
