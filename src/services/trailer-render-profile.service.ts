@@ -24,7 +24,7 @@ export const TRAILER_RENDER_VISUAL_PROFILE = Object.freeze({
     fontName: "Montserrat",
     fontFile: path.resolve(__dirname, "../../assets/fonts/Montserrat-ExtraBold.ttf"),
     fontSize: 75,
-    primaryColor: "&H00000000", // ASS karaoke fill uses black (BBGGRR)
+    primaryColor: "&H000000FF", // ASS karaoke fill uses red (BBGGRR)
     secondaryColor: "&H00FFFFFF", // Unfilled caption text is white (BBGGRR)
     outlineColor: "&H00000000",
     outlinePx: 3,

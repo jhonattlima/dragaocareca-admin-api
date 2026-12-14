@@ -60,7 +60,7 @@ const run = (): void => {
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.height, 1280);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.fontSize, 75);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.revision, 3);
-  assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.primaryColor, "&H00000000");
+  assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.primaryColor, "&H000000FF");
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.secondaryColor, "&H00FFFFFF");
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.maxLines, 2);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.horizontalPadding, 35);

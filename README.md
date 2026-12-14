@@ -147,7 +147,7 @@ The profile produces a 1280×1280 square H.264 Main/AAC MP4 with square pixels
 and fast-start metadata. It uses one centered cyan-to-magenta cline waveform
 above a reserved bottom caption zone. When reviewed timed word cues are
 available, captions use bundled Montserrat ExtraBold at a consistent 75 pt,
-white text with black karaoke fill, at most two lines per timed card, and 35 px
+white text with red karaoke fill, at most two lines per timed card, and 35 px
 horizontal padding. Long phrases are split into consecutive cards rather than
 shrinking the font. Caption layout is fixed below the waveform; unavailable
 captions do not change the waveform-only path.
