@@ -26,6 +26,7 @@
   - Gemini is primary for summary/hashtag authoring and Groq is the automatic fallback; actual provider identity is persisted in episode state and returned in protected status DTOs.
 
 **Analytics:**
+- Umami aggregated site-usage snapshot at `GET /v1/metrics/site-usage`; authenticated daily visitors are queried only when `visitorsSeries=true` is requested by the Admin UI.
 - Spotify podcaster metrics endpoint
   - Bridge: `src/services/spotify-metrics.service.ts`
   - Implementation detail: spawns `python3 src/scripts/spotify-metrics.py`

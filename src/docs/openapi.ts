@@ -625,6 +625,25 @@ export const swaggerSpec = swaggerJsdoc({
             details: { type: "string", nullable: true },
           },
         },
+        SiteUsageMetricsErrorResponse: {
+          type: "object", required: ["source", "fetchedAt", "ok", "code", "message"],
+          properties: { source: { type: "string", enum: ["umami"] }, fetchedAt: { type: "string", format: "date-time" }, ok: { type: "boolean", enum: [false] }, code: { type: "string", enum: ["disabled", "missing_credentials", "fetch_failed"] }, message: { type: "string" }, details: { type: "string" } },
+        },
+        SiteUsageMetricsResponse: {
+          oneOf: [
+            {
+              type: "object",
+              required: ["source", "fetchedAt", "ok", "range", "totals", "comparison", "series", "topPages", "referrers", "campaigns", "browsers", "operatingSystems", "devices"],
+              properties: {
+                source: { type: "string", enum: ["umami"] }, fetchedAt: { type: "string", format: "date-time" }, ok: { type: "boolean", enum: [true] },
+                range: { type: "object", additionalProperties: true }, totals: { type: "object", additionalProperties: { type: "number" } }, comparison: { type: "object", additionalProperties: { type: "number" } },
+                series: { type: "array", items: { type: "object", required: ["date", "pageviews", "sessions"], properties: { date: { type: "string" }, pageviews: { type: "number" }, sessions: { type: "number" }, visitors: { type: "number", description: "Present only when visitorsSeries=true." } } } },
+                topPages: { type: "array", items: { type: "object", additionalProperties: true } }, referrers: { type: "array", items: { type: "object", additionalProperties: true } }, campaigns: { type: "array", items: { type: "object", additionalProperties: true } }, browsers: { type: "array", items: { type: "object", additionalProperties: true } }, operatingSystems: { type: "array", items: { type: "object", additionalProperties: true } }, devices: { type: "array", items: { type: "object", additionalProperties: true } },
+              },
+            },
+            { $ref: "#/components/schemas/SiteUsageMetricsErrorResponse" },
+          ],
+        },
         MetaConnectionStatus: {
           type: "object", additionalProperties: false,
           description: "Authenticated, redacted Meta connection projection. Credentials, Graph URLs, headers, tokens, raw responses, and raw provider errors are never returned.",
@@ -1026,6 +1045,19 @@ export const swaggerSpec = swaggerJsdoc({
             "400": { description: "Connector unavailable or misconfigured" },
             "401": { description: "Unauthorized" },
           },
+        },
+      },
+      "/v1/metrics/site-usage": {
+        get: {
+          tags: ["Metrics"],
+          summary: "Aggregated website usage metrics",
+          description: "Authenticated Umami metrics for the selected range. Set visitorsSeries=true to include daily unique-visitor estimates. This optional series is fetched only when requested because Umami exposes visitors as range statistics rather than as part of its pageview time series.",
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            { name: "days", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 366, default: 30 } },
+            { name: "visitorsSeries", in: "query", required: false, schema: { type: "boolean", default: false }, description: "Include a per-day unique visitor estimate series; the admin UI requests this only when that chart metric is selected." },
+          ],
+          responses: { "200": { description: "Aggregated site usage snapshot, optionally including daily visitor estimates.", content: { "application/json": { schema: { $ref: "#/components/schemas/SiteUsageMetricsResponse" } } } }, "401": { description: "Unauthorized" } },
         },
       },
       "/v1/meta-connection/status": {
