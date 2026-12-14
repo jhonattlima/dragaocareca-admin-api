@@ -59,11 +59,12 @@ const run = (): void => {
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.width, 1280);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.height, 1280);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.fontSize, 75);
-  assert.equal(TRAILER_RENDER_VISUAL_PROFILE.revision, 3);
+  assert.equal(TRAILER_RENDER_VISUAL_PROFILE.revision, 4);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.primaryColor, "&H000000FF");
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.secondaryColor, "&H00FFFFFF");
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.maxLines, 2);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.horizontalPadding, 35);
+  assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.anchorY, 1143);
   assert.ok(TRAILER_RENDER_VISUAL_PROFILE.captions.anchorY > TRAILER_RENDER_VISUAL_PROFILE.captions.reservedTop);
 
   const renderArgs = buildTrailerRenderArgs({ coverPath: "/fixture/cover.jpg", audioPath: "/fixture/audio.mp3", outputPath: "/fixture/out.mp4", durationSeconds: 12.345 });
@@ -89,7 +90,7 @@ const run = (): void => {
   assert.ok(ass.includes("\\N"), "a long Groq phrase wraps within its fixed area");
   assert.equal(ass.includes("{\\fs55}") || ass.includes("{\\fs40}"), false, "all captions keep one font size");
   assert.ok(ass.includes("｛") && ass.includes("＼pos(1,1)"), "transcript text cannot inject ASS override tags");
-  assert.ok(ass.includes(",35,35,35,1"), "caption anchor remains fixed by the ASS style margin");
+  assert.ok(ass.includes("{\\an5\\pos(640,1143)}"), "one- and two-line caption cards share the same fixed center position");
 
   const wordTimedAss = buildTrailerAssCaptions([{ words: [{
     startSeconds: 0, endSeconds: 3, text: "Eu falo rápido",

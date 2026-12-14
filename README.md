@@ -149,8 +149,9 @@ above a reserved bottom caption zone. When reviewed timed word cues are
 available, captions use bundled Montserrat ExtraBold at a consistent 75 pt,
 white text with red karaoke fill, at most two lines per timed card, and 35 px
 horizontal padding. Long phrases are split into consecutive cards rather than
-shrinking the font. Caption layout is fixed below the waveform; unavailable
-captions do not change the waveform-only path.
+shrinking the font. Every card uses the same center point in the reserved
+caption area below the waveform. Unavailable captions do not change the
+waveform-only path.
 The bundled font is under SIL Open Font License 1.1 (`assets/fonts/OFL.txt`).
 
 Verify the profile contract with `npm run verify:trailer-render-profile`; run a

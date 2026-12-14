@@ -2,7 +2,7 @@ import path from "node:path";
 
 export const TRAILER_RENDER_VISUAL_PROFILE = Object.freeze({
   profileId: "square-reels-karaoke-v2",
-  revision: 3,
+  revision: 4,
   width: 1280,
   height: 1280,
   frameRate: 25,
@@ -30,7 +30,8 @@ export const TRAILER_RENDER_VISUAL_PROFILE = Object.freeze({
     outlinePx: 3,
     horizontalPadding: 35,
     reservedTop: 1040,
-    anchorY: 1245,
+    reservedBottom: 1245,
+    anchorY: 1143,
     maxLines: 2,
     maxCharactersPerLine: 24,
     karaoke: "word" as const,
@@ -127,7 +128,7 @@ export const buildTrailerAssCaptions = (cues: TrailerCaptionCue[]): string => {
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Reels,${profile.captions.fontName},${profile.captions.fontSize},${profile.captions.primaryColor},${profile.captions.secondaryColor},${profile.captions.outlineColor},&H80000000,-1,0,0,0,95,100,0,0,1,${profile.captions.outlinePx},0,2,${profile.captions.horizontalPadding},${profile.captions.horizontalPadding},${profile.height - profile.captions.anchorY},1`,
+    `Style: Reels,${profile.captions.fontName},${profile.captions.fontSize},${profile.captions.primaryColor},${profile.captions.secondaryColor},${profile.captions.outlineColor},&H80000000,-1,0,0,0,95,100,0,0,1,${profile.captions.outlinePx},0,5,${profile.captions.horizontalPadding},${profile.captions.horizontalPadding},0,1`,
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, Effect, Text",
@@ -170,9 +171,9 @@ export const buildTrailerAssCaptions = (cues: TrailerCaptionCue[]): string => {
         }
         consumedTokens += cardTokens.length;
         const duration = Math.max(1, Math.round((cardEnd - cardStart) * 100));
-        const text = timingTokens
+        const text = `{\\an5\\pos(${profile.width / 2},${profile.captions.anchorY})}${timingTokens
           ? timedLines
-          : `{\\kf${duration}}${card.join("\\N")}`;
+          : `{\\kf${duration}}${card.join("\\N")}`}`;
         events.push(`Dialogue: 0,${formatAssTime(cardStart)},${formatAssTime(cardEnd)},Reels,,${profile.captions.horizontalPadding},${profile.captions.horizontalPadding},,${text}`);
       }
     }
