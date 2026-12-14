@@ -78,23 +78,14 @@ const run = (): void => {
   }), /video stream facts/i);
 
   const ass = buildTrailerAssCaptions([{ words: [
-    { startSeconds: 0, endSeconds: 0.25, text: "Uma" },
-    { startSeconds: 0.25, endSeconds: 0.6, text: "frase" },
-    { startSeconds: 0.6, endSeconds: 1, text: "bem" },
-    { startSeconds: 1, endSeconds: 1.5, text: "comprida" },
-    { startSeconds: 1.5, endSeconds: 1.8, text: "para" },
-    { startSeconds: 1.8, endSeconds: 2.1, text: "testar" },
-    { startSeconds: 2.1, endSeconds: 2.4, text: "quebra" },
-    { startSeconds: 2.4, endSeconds: 2.8, text: "automática" },
-    { startSeconds: 2.8, endSeconds: 3.1, text: "sem" },
-    { startSeconds: 3.1, endSeconds: 3.3, text: "invadir" },
-    { startSeconds: 3.3, endSeconds: 3.8, text: "a waveform {\\pos(1,1)}" },
+    { startSeconds: 0, endSeconds: 3.8, text: "Uma frase bem comprida para testar quebra automática sem invadir a waveform {\\pos(1,1)}" },
   ] }]);
   assert.ok(ass.includes("PlayResY: 1280"));
   assert.ok(ass.includes("Style: Reels,Montserrat,75"));
-  assert.ok(ass.includes("\\N"), "long captions wrap within their fixed area");
+  assert.equal(ass.split(/\r?\n/u).filter((line) => line.startsWith("Dialogue:")).length, 1, "a Groq phrase stays in one timed ASS event");
+  assert.ok(ass.includes("\\N"), "a long Groq phrase wraps within its fixed area");
   assert.ok(ass.includes("｛") && ass.includes("＼pos(1,1)"), "transcript text cannot inject ASS override tags");
-  assert.ok(ass.includes("\\pos(640,1245)"));
+  assert.ok(ass.includes(",35,35,35,1"), "caption anchor remains fixed by the ASS style margin");
 
   const captionArgs = buildTrailerCaptionRenderArgs({ inputVideoPath: "/fixture/base.mp4", assPath: "/fixture/captions.ass", outputPath: "/fixture/final.mp4" });
   const captionFilter = captionArgs[captionArgs.indexOf("-vf") + 1];
