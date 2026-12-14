@@ -169,6 +169,9 @@ export const config = {
   // Temporary operator opt-in for live visual validation only. This bypasses
   // the Portuguese quality/capacity gates and must never be treated as approval.
   trailerCaptionUnsafeTestMode: (process.env.TRAILER_CAPTION_UNSAFE_TEST_MODE ?? "false").toLowerCase() === "true",
+  // Owner-reviewed Groq evidence is optional and fail-closed until configured.
+  trailerCaptionEvidencePath: process.env.TRAILER_CAPTION_EVIDENCE_PATH ?? "",
+  trailerCaptionRuntimeImageDigest: process.env.TRAILER_CAPTION_RUNTIME_IMAGE_DIGEST ?? "",
   trailerCandidateRetentionDays: parseTrailerCandidateRetentionDays(process.env.TRAILER_CANDIDATE_RETENTION_DAYS),
   port: Number(process.env.PORT ?? 3000),
   sqlitePath: process.env.SQLITE_PATH ?? path.resolve(process.cwd(), "data", "database", "dragaocareca-admin.sqlite"),

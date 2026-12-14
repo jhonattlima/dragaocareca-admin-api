@@ -9,7 +9,7 @@ An admin and public API service for Dragao Careca. It manages podcast episodes, 
 - Latest shipped milestone: **v1.4 Trailer Video Publishing** on 2026-08-21
 - Current milestone: None — ready to plan the next cycle
 - Save Episode writes embedded MP3 metadata and the uploaded JPEG front cover, using `EPISODE_AUDIO_ALBUM` (Season 4), the release date and sorted participants/guests; encoded audio and speech checkpoints survive tag-only edits.
-- Episode and trailer transcripts use Groq Whisper directly by default. Episode transcription persists content-bound text checkpoints and resumes after quota waits/restarts; Gemini remains the primary summary provider. WhisperX remains only for timed trailer-caption alignment.
+- Episode and trailer transcript jobs use the configured remote-provider flow; episode transcription persists content-bound checkpoints and resumes after quota waits/restarts. Timed trailer karaoke uses Groq word timestamps, with a private audio-bound sidecar retained across transcript edits. WhisperX alignment has been removed.
 - Next planning step: define the next milestone with `$gsd-new-milestone`.
 
 ## Core Value
@@ -70,7 +70,7 @@ Serve the public frontend with stable backend-owned data contracts so page rende
 - Public frontend redesign work — this milestone provides data contracts, not UI changes.
 - Replacing the admin authentication model — auth bypass and admin auth behavior remain as-is.
 - `dragaocareca-admin-ui` integration for pre-filling the summary field — defer to a later milestone in the frontend project.
-- Local Whisper-family speech transcription — removed in favor of remote speech-to-text; WhisperX remains only for timed caption alignment.
+- Local Whisper-family speech transcription and WhisperX caption alignment — removed in favor of remote speech-to-text and Groq word timestamps for timed karaoke.
 - Staging, backup, and arbitrary-path downloads — v1.3 is limited to final episode artifacts.
 - Angular controls remain in `dragaocareca-admin-ui`; this API milestone exposes contracts only. Automatic/scheduled publication, browser-side YouTube/OAuth calls, playlist curation, and deleting local videos before a successful public publish remain out of scope.
 

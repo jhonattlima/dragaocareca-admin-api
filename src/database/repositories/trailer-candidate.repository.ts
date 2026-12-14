@@ -34,6 +34,8 @@ export type TrailerCandidateRow = {
   trailerTranscriptRelativePath: string | null;
   trailerTranscriptSha256: string | null;
   trailerTranscriptionProvider: string | null;
+  trailerTranscriptionModelId: string | null;
+  trailerTranscriptionContractVersion: string | null;
   trailerTranscriptErrorCategory: string | null;
   captionMode: TrailerCaptionMode;
   captionStatus: TrailerCaptionStatus;
@@ -90,6 +92,8 @@ export type CreateTrailerCandidateInput = {
   trailerTranscriptRelativePath?: string | null;
   trailerTranscriptSha256?: string | null;
   trailerTranscriptionProvider?: string | null;
+  trailerTranscriptionModelId?: string | null;
+  trailerTranscriptionContractVersion?: string | null;
   captionMode?: TrailerCaptionMode;
   profileId: string;
   profileRevision: number;
@@ -123,7 +127,8 @@ type CandidateSqlRow = {
   source_fingerprint: string; cover_sha256: string; audio_sha256: string; transcript_sha256: string | null;
   trailer_transcript_status: TrailerTranscriptStatus; trailer_transcript_progress: number | null;
   trailer_transcript_relative_path: string | null; trailer_transcript_sha256: string | null;
-  trailer_transcription_provider: string | null; trailer_transcript_error_category: string | null;
+  trailer_transcription_provider: string | null; trailer_transcription_model_id: string | null;
+  trailer_transcription_contract_version: string | null; trailer_transcript_error_category: string | null;
   caption_mode: TrailerCaptionMode; caption_status: TrailerCaptionStatus; caption_reason_code: TrailerCaptionReasonCode;
   caption_audio_sha256: string | null; caption_transcript_sha256: string | null;
   caption_aligner_version: string | null; caption_model_id: string | null; caption_model_revision: string | null;
@@ -154,6 +159,8 @@ const mapCandidate = (row: CandidateSqlRow | undefined): TrailerCandidateRow | n
   trailerTranscriptRelativePath: row.trailer_transcript_relative_path ?? null,
   trailerTranscriptSha256: row.trailer_transcript_sha256 ?? null,
   trailerTranscriptionProvider: row.trailer_transcription_provider ?? null,
+  trailerTranscriptionModelId: row.trailer_transcription_model_id ?? null,
+  trailerTranscriptionContractVersion: row.trailer_transcription_contract_version ?? null,
   trailerTranscriptErrorCategory: row.trailer_transcript_error_category ?? null,
   captionMode: row.caption_mode ?? "automatic",
   captionStatus: row.caption_status ?? "waveform_only",
@@ -232,13 +239,15 @@ export const trailerCandidateRepository = {
       db.prepare(`INSERT INTO trailer_candidate_versions (
         candidate_id, episode_id, draft_id, version, source_fingerprint, cover_sha256, audio_sha256,
         transcript_sha256, trailer_transcript_status, trailer_transcript_relative_path, trailer_transcript_sha256,
-        trailer_transcription_provider, caption_mode, caption_status, caption_reason_code, profile_id, profile_revision,
+        trailer_transcription_provider, trailer_transcription_model_id, trailer_transcription_contract_version,
+        caption_mode, caption_status, caption_reason_code, profile_id, profile_revision,
         snapshot_relative_path, status, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`).run(
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`).run(
         input.candidateId, input.episodeId, input.draftId ?? null, version, input.sourceFingerprint,
         input.coverSha256, input.audioSha256, input.transcriptSha256 ?? null,
         input.trailerTranscriptStatus ?? "not_started", input.trailerTranscriptRelativePath ?? null,
-        input.trailerTranscriptSha256 ?? null, input.trailerTranscriptionProvider ?? null, input.captionMode ?? "automatic",
+        input.trailerTranscriptSha256 ?? null, input.trailerTranscriptionProvider ?? null,
+        input.trailerTranscriptionModelId ?? null, input.trailerTranscriptionContractVersion ?? null, input.captionMode ?? "automatic",
         "waveform_only",
         input.captionMode === "disabled" ? "captions_disabled" : "quality_calibration_unavailable",
         input.profileId,
@@ -324,6 +333,8 @@ export const trailerCandidateRepository = {
     relativePath?: string | null;
     sha256?: string | null;
     provider?: string | null;
+    modelId?: string | null;
+    contractVersion?: string | null;
     errorCategory?: string | null;
     expected?: TrailerCandidateCaptionRevision;
   }): boolean {
@@ -337,9 +348,11 @@ export const trailerCandidateRepository = {
       trailer_transcript_progress = ?, trailer_transcript_relative_path = COALESCE(?, trailer_transcript_relative_path),
       trailer_transcript_sha256 = COALESCE(?, trailer_transcript_sha256),
       trailer_transcription_provider = COALESCE(?, trailer_transcription_provider),
+      trailer_transcription_model_id = COALESCE(?, trailer_transcription_model_id),
+      trailer_transcription_contract_version = COALESCE(?, trailer_transcription_contract_version),
       trailer_transcript_error_category = ?, updated_at = ? WHERE candidate_id = ?${guard}`)
       .run(input.status, progress, input.relativePath ?? null, input.sha256 ?? null,
-        input.provider ?? null, input.errorCategory ?? null, nowIso(), candidateId,
+        input.provider ?? null, input.modelId ?? null, input.contractVersion ?? null, input.errorCategory ?? null, nowIso(), candidateId,
         ...(input.expected ? [input.expected.sourceFingerprint, input.expected.audioSha256, input.expected.transcriptSha256] : [])).changes > 0;
   },
 

@@ -3,7 +3,7 @@ export type TranscriptTimestamp = {
   text: string;
 };
 
-const TIMESTAMP_PATTERN = /^\s*\[?((?:\d+:)?\d{1,3}):([0-5]\d)\]?\s+(.+?)\s*$/;
+const TIMESTAMP_PATTERN = /^\s*\[?((?:\d+:)?\d{1,3}):([0-5]\d(?:\.\d{1,3})?)\]?\s+(.+?)\s*$/;
 
 export const parseTranscriptTimestamps = (text: string): TranscriptTimestamp[] => text
   .split(/\r?\n/)
@@ -20,19 +20,30 @@ export const parseTranscriptTimestamps = (text: string): TranscriptTimestamp[] =
   })
   .filter((segment): segment is TranscriptTimestamp => segment !== null);
 
-export const formatTranscriptTimestamp = (seconds: number): string => {
-  const safeSeconds = Math.max(0, Math.floor(seconds));
+export const formatTranscriptTimestamp = (seconds: number, precision: "seconds" | "milliseconds" = "seconds"): string => {
+  const safeMilliseconds = precision === "milliseconds"
+    ? Math.max(0, Math.round((Number.isFinite(seconds) ? seconds : 0) * 1000))
+    : Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0)) * 1000;
+  const safeSeconds = Math.floor(safeMilliseconds / 1000);
   const hours = Math.floor(safeSeconds / 3600);
   const minutes = Math.floor((safeSeconds % 3600) / 60);
   const remainder = safeSeconds % 60;
-  return hours > 0
+  const timestamp = hours > 0
     ? `${hours}:${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`
     : `${minutes}:${String(remainder).padStart(2, "0")}`;
+  const fractionalMilliseconds = safeMilliseconds % 1000;
+  return precision === "milliseconds" && fractionalMilliseconds > 0
+    ? `${timestamp}.${String(fractionalMilliseconds).padStart(3, "0")}`
+    : timestamp;
 };
 
-export const formatTranscriptSegments = (segments: Array<{ start: number; text: string }>, offsetSeconds = 0): string => segments
+export const formatTranscriptSegments = (
+  segments: Array<{ start: number; text: string }>,
+  offsetSeconds = 0,
+  precision: "seconds" | "milliseconds" = "seconds",
+): string => segments
   .filter((segment) => Number.isFinite(segment.start) && segment.text.trim())
-  .map((segment) => `${formatTranscriptTimestamp(segment.start + offsetSeconds)} ${segment.text.trim()}`)
+  .map((segment) => `${formatTranscriptTimestamp(segment.start + offsetSeconds, precision)} ${segment.text.trim()}`)
   .join("\n\n");
 
 export const findTranscriptTimestampQualityIssues = (

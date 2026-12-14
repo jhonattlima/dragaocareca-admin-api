@@ -384,12 +384,38 @@ export const createTrailerCandidateWithTranscript = async (
   }
   const sourceFingerprint = fingerprint(sources);
   if (sourceFingerprint !== expectedSourceFingerprint) throw new StaleTrailerCandidateSourceError();
+  const sourceCandidate = trailerCandidateRepository.findCurrentByFingerprint(episodeId, sourceFingerprint, "automatic");
+  const inheritedGroqProvenance = sourceCandidate?.trailerTranscriptionProvider === "groq" &&
+    sourceCandidate.trailerTranscriptionModelId &&
+    sourceCandidate.trailerTranscriptionContractVersion === "groq-verbose-json-word-timestamps/trailer-ms-v2"
+    ? {
+      provider: "groq",
+      modelId: sourceCandidate.trailerTranscriptionModelId,
+      contractVersion: sourceCandidate.trailerTranscriptionContractVersion,
+    }
+    : null;
 
   const candidateRoot = await assertPrivateTrailerCandidateRoot();
   const candidateId = randomUUID();
   const snapshotRelativePath = await copySnapshot(sources, candidateRoot, candidateId);
   const transcriptRelativePath = path.posix.join(candidateId, "trailer-transcript.txt");
   try {
+    if (sourceCandidate) {
+      try {
+        const sourceTimingPath = await trailerCandidateExistingFilePath(
+          path.posix.join(sourceCandidate.snapshotRelativePath.replace(/[\\/]+$/u, ""), "groq-word-timings.json"),
+        );
+        const timingStat = await fs.promises.lstat(sourceTimingPath);
+        if (timingStat.isFile() && !timingStat.isSymbolicLink() && timingStat.size <= 1_000_000) {
+          const timing = JSON.parse(await fs.promises.readFile(sourceTimingPath, "utf8")) as { audioSha256?: unknown; segments?: unknown };
+          if (timing.audioSha256 === sourceCandidate.audioSha256 && Array.isArray(timing.segments)) {
+            const targetTimingPath = path.join(candidateRoot, candidateId, "groq-word-timings.json");
+            await fs.promises.copyFile(sourceTimingPath, targetTimingPath, fs.constants.COPYFILE_EXCL);
+            await fs.promises.chmod(targetTimingPath, TRAILER_CANDIDATE_SHARED_FILE_MODE);
+          }
+        }
+      } catch { /* Older candidates have no word-level timing sidecar. */ }
+    }
     const transcriptBytes = Buffer.from(normalizedTranscriptText, "utf8");
     const transcriptSha256 = createHash("sha256").update(transcriptBytes).digest("hex");
     const transcriptPath = await trailerCandidateStoragePath(transcriptRelativePath);
@@ -407,7 +433,9 @@ export const createTrailerCandidateWithTranscript = async (
       trailerTranscriptStatus: "done",
       trailerTranscriptRelativePath: transcriptRelativePath,
       trailerTranscriptSha256: transcriptSha256,
-      trailerTranscriptionProvider: "operator",
+      trailerTranscriptionProvider: inheritedGroqProvenance?.provider ?? "operator",
+      trailerTranscriptionModelId: inheritedGroqProvenance?.modelId ?? null,
+      trailerTranscriptionContractVersion: inheritedGroqProvenance?.contractVersion ?? null,
       captionMode,
       profileId: TRAILER_RENDER_VISUAL_PROFILE.profileId,
       profileRevision: TRAILER_RENDER_VISUAL_PROFILE.revision,

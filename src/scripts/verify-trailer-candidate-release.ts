@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { DatabaseSync } from "node:sqlite";
+import { TRAILER_RENDER_VISUAL_PROFILE } from "../services/trailer-render-profile.service";
 
 type RouteHandler = (req: any, res: MemoryResponse, next: (error?: unknown) => void) => void | Promise<void>;
 type Router = { stack?: Array<{ route?: { path?: string; methods?: Record<string, boolean>; stack?: Array<{ handle: RouteHandler }> } }> };
@@ -82,8 +83,8 @@ const reviewVideoFixtureRelativePath = "src/scripts/fixtures/unapproved-review-p
 const reviewVideoFixtureBytes = fs.readFileSync(path.resolve(process.cwd(), reviewVideoFixtureRelativePath));
 const outputBytes = [Buffer.from("FAKE-MP4-APPROVAL-CANDIDATE-V1"), reviewVideoFixtureBytes];
 const sourceFingerprints = [
-  hash(JSON.stringify({ cover: hash(sourceBytes[0]), audio: hash(sourceBytes[1]), transcript: "missing", profileId: "square-reels-karaoke-v2", profileRevision: 2 })),
-  hash(JSON.stringify({ cover: hash(sourceBytes[2]), audio: hash(sourceBytes[3]), transcript: "missing", profileId: "square-reels-karaoke-v2", profileRevision: 2 })),
+  hash(JSON.stringify({ cover: hash(sourceBytes[0]), audio: hash(sourceBytes[1]), transcript: "missing", profileId: TRAILER_RENDER_VISUAL_PROFILE.profileId, profileRevision: TRAILER_RENDER_VISUAL_PROFILE.revision })),
+  hash(JSON.stringify({ cover: hash(sourceBytes[2]), audio: hash(sourceBytes[3]), transcript: "missing", profileId: TRAILER_RENDER_VISUAL_PROFILE.profileId, profileRevision: TRAILER_RENDER_VISUAL_PROFILE.revision })),
 ];
 const approvedSourceRevision = `episode:${episodeIds[0]}:${hash(JSON.stringify({
   mediaReference: `episodes/${episodeIds[0]}/trailer.mp4`, sha256: hash(outputBytes[0]), byteCount: outputBytes[0].byteLength, mimeType: "video/mp4",

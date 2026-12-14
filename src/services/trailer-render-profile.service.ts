@@ -2,7 +2,7 @@ import path from "node:path";
 
 export const TRAILER_RENDER_VISUAL_PROFILE = Object.freeze({
   profileId: "square-reels-karaoke-v2",
-  revision: 2,
+  revision: 4,
   width: 1280,
   height: 1280,
   frameRate: 25,
@@ -24,13 +24,14 @@ export const TRAILER_RENDER_VISUAL_PROFILE = Object.freeze({
     fontName: "Montserrat",
     fontFile: path.resolve(__dirname, "../../assets/fonts/Montserrat-ExtraBold.ttf"),
     fontSize: 75,
-    primaryColor: "&H000000FF", // ASS uses BBGGRR: red
-    secondaryColor: "&H00FF0000", // ASS uses BBGGRR: blue
+    primaryColor: "&H000000FF", // ASS karaoke fill uses red (BBGGRR)
+    secondaryColor: "&H00FFFFFF", // Unfilled caption text is white (BBGGRR)
     outlineColor: "&H00000000",
     outlinePx: 3,
     horizontalPadding: 35,
     reservedTop: 1040,
-    anchorY: 1245,
+    reservedBottom: 1245,
+    anchorY: 1143,
     maxLines: 2,
     maxCharactersPerLine: 24,
     karaoke: "word" as const,
@@ -41,6 +42,7 @@ export type TrailerTimedWord = {
   startSeconds: number;
   endSeconds: number;
   text: string;
+  wordTimings?: Array<Pick<TrailerTimedWord, "startSeconds" | "endSeconds" | "text">>;
 };
 
 export type TrailerCaptionCue = {
@@ -89,29 +91,27 @@ const hexColorToRgb = (value: string): [number, number, number] => {
 const colorChannelExpression = (start: number, end: number): string =>
   start === end ? String(start) : `${start}+(${end - start})*X/W`;
 
-const splitCaptionWords = (words: TrailerTimedWord[]): TrailerTimedWord[][][] => {
-  const lines: TrailerTimedWord[][] = [];
-  let line: TrailerTimedWord[] = [];
-  let length = 0;
-  for (const word of words) {
-    const cleanText = safeAssText(word.text);
-    if (!cleanText) continue;
-    const nextLength = length + (line.length ? 1 : 0) + cleanText.length;
-    if (line.length && nextLength > TRAILER_RENDER_VISUAL_PROFILE.captions.maxCharactersPerLine) {
+const wrapCaptionPhrase = (text: string): string[][] => {
+  const maxCharacters = 24;
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/u)) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (line && candidate.length > maxCharacters) {
       lines.push(line);
-      line = [];
-      length = 0;
+      line = word;
+    } else {
+      line = candidate;
     }
-    line.push({ ...word, text: cleanText });
-    length += (line.length > 1 ? 1 : 0) + cleanText.length;
+    if (line.length > maxCharacters) throw new Error("Caption word exceeds the safe subtitle width");
   }
-  if (line.length) lines.push(line);
-
-  const events: TrailerTimedWord[][][] = [];
-  for (let index = 0; index < lines.length; index += TRAILER_RENDER_VISUAL_PROFILE.captions.maxLines) {
-    events.push(lines.slice(index, index + TRAILER_RENDER_VISUAL_PROFILE.captions.maxLines));
-  }
-  return events;
+  if (line) lines.push(line);
+  // Keep the text size and reserved vertical area constant. Long phrases are
+  // emitted as consecutive, timed two-line cards instead of shrinking the font.
+  const cards: string[][] = [];
+  const maxLines = TRAILER_RENDER_VISUAL_PROFILE.captions.maxLines;
+  for (let index = 0; index < lines.length; index += maxLines) cards.push(lines.slice(index, index + maxLines));
+  return cards;
 };
 
 export const buildTrailerAssCaptions = (cues: TrailerCaptionCue[]): string => {
@@ -121,12 +121,14 @@ export const buildTrailerAssCaptions = (cues: TrailerCaptionCue[]): string => {
     "ScriptType: v4.00+",
     `PlayResX: ${profile.width}`,
     `PlayResY: ${profile.height}`,
+    // Every phrase is wrapped and sized before emission. Disable implicit
+    // reflow so rendering is deterministic across ffmpeg/libass versions.
     "WrapStyle: 2",
     "ScaledBorderAndShadow: yes",
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Reels,${profile.captions.fontName},${profile.captions.fontSize},${profile.captions.primaryColor},${profile.captions.secondaryColor},${profile.captions.outlineColor},&H80000000,-1,0,0,0,95,100,0,0,1,${profile.captions.outlinePx},0,2,${profile.captions.horizontalPadding},${profile.captions.horizontalPadding},35,1`,
+    `Style: Reels,${profile.captions.fontName},${profile.captions.fontSize},${profile.captions.primaryColor},${profile.captions.secondaryColor},${profile.captions.outlineColor},&H80000000,-1,0,0,0,95,100,0,0,1,${profile.captions.outlinePx},0,5,${profile.captions.horizontalPadding},${profile.captions.horizontalPadding},0,1`,
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, Effect, Text",
@@ -138,21 +140,42 @@ export const buildTrailerAssCaptions = (cues: TrailerCaptionCue[]): string => {
       Number.isFinite(word.startSeconds) && Number.isFinite(word.endSeconds) &&
       word.startSeconds >= 0 && word.endSeconds > word.startSeconds && safeAssText(word.text)
     );
-    for (const eventLines of splitCaptionWords(words)) {
-      const eventWords = eventLines.flat();
-      if (!eventWords.length) continue;
-      const start = eventWords[0].startSeconds;
-      const end = eventWords[eventWords.length - 1].endSeconds;
-      const text = eventLines
-        .map((line) => line
-          .map((word, index) => {
-            const nextWord = line[index + 1];
-            const duration = Math.max(1, Math.round(((nextWord?.startSeconds ?? word.endSeconds) - word.startSeconds) * 100));
-            return `{\\kf${duration}}${safeAssText(word.text)}`;
-          })
-          .join(" "))
-        .join("\\N");
-      events.push(`Dialogue: 0,${formatAssTime(start)},${formatAssTime(end)},Reels,,0,0,,{\\an2\\pos(${profile.width / 2},${profile.captions.anchorY})}${text}`);
+    for (const phrase of words) {
+      const phraseTokens = safeAssText(phrase.text).split(/\s+/u);
+      const timingTokens = phrase.wordTimings?.length === phraseTokens.length ? phrase.wordTimings : null;
+      const cards = wrapCaptionPhrase(safeAssText(phrase.text));
+      let tokenIndex = 0;
+      let elapsed = phrase.startSeconds;
+      let consumedTokens = 0;
+      for (const card of cards) {
+        const cardTokens = card.flatMap((line) => line.split(/\s+/u));
+        const cardStartIndex = tokenIndex;
+        const timedLines = card.map((line) => line.split(/\s+/u).map((token) => {
+          const timing = timingTokens?.[tokenIndex];
+          tokenIndex += 1;
+          if (!timing) return token;
+          const gap = Math.max(0, Math.round((timing.startSeconds - elapsed) * 100));
+          const wordDuration = Math.max(1, Math.round((timing.endSeconds - timing.startSeconds) * 100));
+          elapsed = Math.max(elapsed, timing.endSeconds);
+          return `${gap > 0 ? `{\\k${gap}}` : ""}{\\kf${wordDuration}}${token}`;
+        }).join(" ")).join("\\N");
+        let cardStart = phrase.startSeconds;
+        let cardEnd = phrase.endSeconds;
+        if (timingTokens) {
+          cardStart = timingTokens[cardStartIndex].startSeconds;
+          cardEnd = timingTokens[cardStartIndex + cardTokens.length - 1].endSeconds;
+        } else if (cards.length > 1) {
+          const totalTokens = phraseTokens.length;
+          cardStart = phrase.startSeconds + (phrase.endSeconds - phrase.startSeconds) * consumedTokens / totalTokens;
+          cardEnd = phrase.startSeconds + (phrase.endSeconds - phrase.startSeconds) * (consumedTokens + cardTokens.length) / totalTokens;
+        }
+        consumedTokens += cardTokens.length;
+        const duration = Math.max(1, Math.round((cardEnd - cardStart) * 100));
+        const text = `{\\an5\\pos(${profile.width / 2},${profile.captions.anchorY})}${timingTokens
+          ? timedLines
+          : `{\\kf${duration}}${card.join("\\N")}`}`;
+        events.push(`Dialogue: 0,${formatAssTime(cardStart)},${formatAssTime(cardEnd)},Reels,,${profile.captions.horizontalPadding},${profile.captions.horizontalPadding},,${text}`);
+      }
     }
   }
 

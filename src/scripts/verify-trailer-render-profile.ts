@@ -59,8 +59,12 @@ const run = (): void => {
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.width, 1280);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.height, 1280);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.fontSize, 75);
+  assert.equal(TRAILER_RENDER_VISUAL_PROFILE.revision, 4);
+  assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.primaryColor, "&H000000FF");
+  assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.secondaryColor, "&H00FFFFFF");
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.maxLines, 2);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.horizontalPadding, 35);
+  assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.anchorY, 1143);
   assert.ok(TRAILER_RENDER_VISUAL_PROFILE.captions.anchorY > TRAILER_RENDER_VISUAL_PROFILE.captions.reservedTop);
 
   const renderArgs = buildTrailerRenderArgs({ coverPath: "/fixture/cover.jpg", audioPath: "/fixture/audio.mp3", outputPath: "/fixture/out.mp4", durationSeconds: 12.345 });
@@ -78,23 +82,26 @@ const run = (): void => {
   }), /video stream facts/i);
 
   const ass = buildTrailerAssCaptions([{ words: [
-    { startSeconds: 0, endSeconds: 0.25, text: "Uma" },
-    { startSeconds: 0.25, endSeconds: 0.6, text: "frase" },
-    { startSeconds: 0.6, endSeconds: 1, text: "bem" },
-    { startSeconds: 1, endSeconds: 1.5, text: "comprida" },
-    { startSeconds: 1.5, endSeconds: 1.8, text: "para" },
-    { startSeconds: 1.8, endSeconds: 2.1, text: "testar" },
-    { startSeconds: 2.1, endSeconds: 2.4, text: "quebra" },
-    { startSeconds: 2.4, endSeconds: 2.8, text: "automática" },
-    { startSeconds: 2.8, endSeconds: 3.1, text: "sem" },
-    { startSeconds: 3.1, endSeconds: 3.3, text: "invadir" },
-    { startSeconds: 3.3, endSeconds: 3.8, text: "a waveform {\\pos(1,1)}" },
+    { startSeconds: 0, endSeconds: 3.8, text: "Uma frase bem comprida para testar quebra automática sem invadir a waveform {\\pos(1,1)}" },
   ] }]);
   assert.ok(ass.includes("PlayResY: 1280"));
   assert.ok(ass.includes("Style: Reels,Montserrat,75"));
-  assert.ok(ass.includes("\\N"), "long captions wrap within their fixed area");
+  assert.equal(ass.split(/\r?\n/u).filter((line) => line.startsWith("Dialogue:")).length, 2, "long Groq phrases split into consecutive fixed-size cards");
+  assert.ok(ass.includes("\\N"), "a long Groq phrase wraps within its fixed area");
+  assert.equal(ass.includes("{\\fs55}") || ass.includes("{\\fs40}"), false, "all captions keep one font size");
   assert.ok(ass.includes("｛") && ass.includes("＼pos(1,1)"), "transcript text cannot inject ASS override tags");
-  assert.ok(ass.includes("\\pos(640,1245)"));
+  assert.ok(ass.includes("{\\an5\\pos(640,1143)}"), "one- and two-line caption cards share the same fixed center position");
+
+  const wordTimedAss = buildTrailerAssCaptions([{ words: [{
+    startSeconds: 0, endSeconds: 3, text: "Eu falo rápido",
+    wordTimings: [
+      { startSeconds: 0, endSeconds: 0.2, text: "Eu" },
+      { startSeconds: 0.25, endSeconds: 0.6, text: "falo" },
+      { startSeconds: 0.62, endSeconds: 1.1, text: "rápido" },
+    ],
+  }] }]);
+  assert.ok(wordTimedAss.includes("{\\kf20}Eu {\\k5}{\\kf35}falo {\\k2}{\\kf48}rápido"), "karaoke fill follows individual Groq word onsets and durations");
+  assert.equal(wordTimedAss.includes("{\\kf300}Eu falo rápido"), false, "karaoke does not stretch one fill across the full phrase");
 
   const captionArgs = buildTrailerCaptionRenderArgs({ inputVideoPath: "/fixture/base.mp4", assPath: "/fixture/captions.ass", outputPath: "/fixture/final.mp4" });
   const captionFilter = captionArgs[captionArgs.indexOf("-vf") + 1];

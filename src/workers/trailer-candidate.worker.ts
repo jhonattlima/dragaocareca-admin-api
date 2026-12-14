@@ -6,16 +6,20 @@ import { createHash } from "node:crypto";
 import { config } from "../config/env";
 import { trailerCandidateRepository, type TrailerCandidateRow, type TrailerCandidateCaptionProvenance } from "../database/repositories/trailer-candidate.repository";
 import { acquireTrailerCandidateFileUse, cleanupTrailerCandidateFiles } from "../services/trailer-candidate-file-cleanup.service";
-import { transcribeTrailerAudioSnapshot, type TrailerTranscriptionSegment } from "../services/episode-transcription.service";
 import {
-  evaluateTrailerCaptionQuality,
-  type TrailerCaptionCalibration,
-  type TrailerCaptionCapacityEvidence,
+  GROQ_TRAILER_TRANSCRIPT_CONTRACT,
+  alignTrailerWordTimingsToEditedPhrase,
+  normalizeTrailerTranscriptionSegments,
+  transcribeTrailerAudioSnapshot,
+  type TrailerTranscriptionSegment,
+} from "../services/episode-transcription.service";
+import {
+  evaluateGroqTrailerCaptionQuality,
+  loadTrailerCaptionEvidence,
+  parseTrailerCaptionEvidence,
   type TrailerCaptionAlignmentResult,
-  TRAILER_CAPTION_ALIGNER_VERSION,
-  TRAILER_CAPTION_MODEL_ID,
-  TRAILER_CAPTION_MODEL_REVISION,
-} from "../services/trailer-caption-alignment.service";
+  type TrailerCaptionEvidenceBundle,
+} from "../services/trailer-caption-calibration.service";
 import {
   getTrailerCandidateSnapshotPaths,
   normalizeTrailerTranscriptText,
@@ -52,16 +56,14 @@ export type TrailerCandidateWorkerSeams = {
   transcribe?: (audioPath: string, onProgress: (progress: number) => void) => Promise<{
     text: string;
     provider: string;
+    modelId?: string;
+    contractVersion?: string;
     segments?: TrailerTranscriptionSegment[];
   }>;
-  /** Test-only injection: production has no approved calibration artifact in Phase 21. */
+  /** Test-only injection; production loads an owner-reviewed bundle from a private file. */
   alignCaptions?: (input: { candidate: TrailerCandidateRow; audioPath: string }) => Promise<TrailerCaptionAlignmentResult>;
-  /** Test-only injection for deterministic branch coverage; never loaded from environment or request data. */
-  captionCalibration?: TrailerCaptionCalibration | null;
-  /** Test-only injection for deterministic branch coverage; production capacity remains unavailable. */
-  captionCapacity?: TrailerCaptionCapacityEvidence | null;
-  /** Synthetic reference timings are accepted only through this test seam. */
-  captionReferenceWords?: import("../services/trailer-render-profile.service").TrailerTimedWord[];
+  /** Test-only evidence injection; never loaded from request data. */
+  captionEvidence?: TrailerCaptionEvidenceBundle | null;
 };
 
 const availableBytes = async (rootPath: string): Promise<number> => {
@@ -73,6 +75,33 @@ const sha256File = async (filePath: string): Promise<string> => {
   const digest = createHash("sha256");
   for await (const chunk of fs.createReadStream(filePath)) digest.update(chunk as Buffer);
   return digest.digest("hex");
+};
+
+const loadWordTimingSidecar = async (candidateDirectory: string, audioSha256: string): Promise<TrailerTranscriptionSegment[] | null> => {
+  try {
+    const sidecarPath = path.join(candidateDirectory, "groq-word-timings.json");
+    const stat = await fs.promises.lstat(sidecarPath);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 1_000_000) return null;
+    const parsed = JSON.parse(await fs.promises.readFile(sidecarPath, "utf8")) as {
+      audioSha256?: unknown; segments?: unknown;
+    };
+    if (parsed.audioSha256 !== audioSha256 || !Array.isArray(parsed.segments)) return null;
+    return parsed.segments as TrailerTranscriptionSegment[];
+  } catch { return null; }
+};
+
+const saveWordTimingSidecar = async (
+  candidateDirectory: string,
+  audioSha256: string,
+  segments: TrailerTranscriptionSegment[],
+): Promise<void> => {
+  if (!segments.some((segment) => segment.wordTimings?.length)) return;
+  const timingPath = path.join(candidateDirectory, "groq-word-timings.json");
+  const timingTemporaryPath = `${timingPath}.partial`;
+  await fs.promises.writeFile(timingTemporaryPath, JSON.stringify({ audioSha256, segments }), {
+    flag: "wx", mode: TRAILER_CANDIDATE_SHARED_FILE_MODE,
+  });
+  await fs.promises.rename(timingTemporaryPath, timingPath);
 };
 
 const safelyRemovePartial = async (relativePath: string): Promise<void> => {
@@ -150,6 +179,9 @@ const processTrailerCandidateInternal = async (
     transcriptSha256: claimed.trailerTranscriptSha256,
   };
   let workerTranscriptSegments: TrailerTranscriptionSegment[] | null = null;
+  let workerTranscriptProvider: string | null = claimed.trailerTranscriptionProvider;
+  let workerTranscriptModelId: string | null = claimed.trailerTranscriptionModelId;
+  let workerTranscriptContractVersion: string | null = claimed.trailerTranscriptionContractVersion;
   const attemptNumber = claimed.attemptCount;
   const candidateDirectory = await trailerCandidateStoragePath(candidate.snapshotRelativePath);
   const outputPaths = resolveAttemptOutputPaths(candidateDirectory, attemptNumber);
@@ -184,6 +216,9 @@ const processTrailerCandidateInternal = async (
           trailerCandidateRepository.updateTrailerTranscript(candidate.candidateId, { status: "processing", progress, expected: captionRevision });
         });
         workerTranscriptSegments = result.segments ?? null;
+        workerTranscriptProvider = result.provider;
+        workerTranscriptModelId = result.modelId ?? null;
+        workerTranscriptContractVersion = result.contractVersion ?? null;
         const transcriptText = normalizeTrailerTranscriptText(result.text);
         if (transcriptText.length > 100_000) throw new Error("Transcript exceeds the private candidate limit");
         const bytes = Buffer.from(transcriptText, "utf8");
@@ -193,9 +228,13 @@ const processTrailerCandidateInternal = async (
         const temporaryTranscriptPath = `${finalTranscriptPath}.partial`;
         await fs.promises.writeFile(temporaryTranscriptPath, bytes, { flag: "wx", mode: TRAILER_CANDIDATE_SHARED_FILE_MODE });
         await fs.promises.rename(temporaryTranscriptPath, finalTranscriptPath);
+        if (result.provider === "groq" && result.segments) {
+          await saveWordTimingSidecar(candidateDirectory, claimed.audioSha256, result.segments);
+        }
         transcriptValid = true;
         trailerCandidateRepository.updateTrailerTranscript(candidate.candidateId, {
-          status: "done", progress: 100, relativePath, sha256: transcriptHash, provider: result.provider, errorCategory: null,
+          status: "done", progress: 100, relativePath, sha256: transcriptHash, provider: result.provider,
+          modelId: result.modelId, contractVersion: result.contractVersion, errorCategory: null,
           expected: captionRevision,
         });
         candidateForCaption = trailerCandidateRepository.findById(candidate.candidateId) ?? claimed;
@@ -225,9 +264,12 @@ const processTrailerCandidateInternal = async (
       transcriptSha256: candidateForCaption.trailerTranscriptSha256,
       profileRevision: candidateForCaption.profileRevision,
     };
-    const qualityGateAvailable = config.trailerCaptionUnsafeTestMode || Boolean(seams.captionCalibration?.approved && seams.captionCapacity?.approved);
+    const captionEvidence = seams.captionEvidence === undefined
+      ? await loadTrailerCaptionEvidence(config.trailerCaptionEvidencePath)
+      : parseTrailerCaptionEvidence(seams.captionEvidence);
+    const qualityGateAvailable = config.trailerCaptionUnsafeTestMode || Boolean(captionEvidence);
     if (candidateForCaption.captionMode === "automatic" && !qualityGateAvailable) {
-      captionState.reasonCode = seams.captionCalibration?.approved ? "capacity_unavailable" : "quality_calibration_unavailable";
+      captionState.reasonCode = "quality_calibration_unavailable";
     } else if (candidateForCaption.captionMode === "automatic" && (!transcriptValid
       || candidateForCaption.trailerTranscriptStatus !== "done" || !candidateForCaption.trailerTranscriptSha256
       || !candidateForCaption.trailerTranscriptRelativePath)) {
@@ -245,7 +287,9 @@ const processTrailerCandidateInternal = async (
               audioSha256: input.candidate.audioSha256,
               transcriptSha256: input.candidate.trailerTranscriptSha256 ?? undefined,
               alignerVersion: undefined,
-              modelId: undefined,
+              provider: workerTranscriptProvider ?? undefined,
+              contractVersion: workerTranscriptContractVersion ?? undefined,
+              modelId: workerTranscriptModelId ?? undefined,
               modelRevision: undefined,
               modelSha256: undefined,
               profileId: input.candidate.profileId,
@@ -257,7 +301,7 @@ const processTrailerCandidateInternal = async (
           // speech worker. If a worker result has no cues, fail closed to the
           // validated waveform branch instead of invoking the retired local
           // aligner runtime.
-          return { status: "unavailable" as const, reason: "aligner_unavailable" as const };
+          return { status: "unavailable" as const, reason: "alignment_failed" as const };
         });
         if (!trailerCandidateRepository.updateCaptionState(candidate.candidateId, captionRevision, {
           ...captionState,
@@ -269,53 +313,87 @@ const processTrailerCandidateInternal = async (
           }
           return;
         }
-        const aligned = await align({ candidate: candidateForCaption, audioPath: snapshot.audioPath });
         const transcriptFilePath = await trailerCandidateExistingFilePath(candidateForCaption.trailerTranscriptRelativePath!);
         const transcriptText = await fs.promises.readFile(transcriptFilePath, "utf8");
+        if (!workerTranscriptSegments?.some((segment) => segment.wordTimings?.length)) {
+          const savedTimings = await loadWordTimingSidecar(candidateDirectory, candidateForCaption.audioSha256);
+          if (savedTimings?.length) {
+            workerTranscriptProvider = "groq";
+            workerTranscriptModelId = workerTranscriptModelId ?? config.transcription.groqModel;
+            workerTranscriptContractVersion = GROQ_TRAILER_TRANSCRIPT_CONTRACT;
+            const editedPhrases = normalizeTrailerTranscriptionSegments(transcriptText, durationSeconds);
+            workerTranscriptSegments = editedPhrases.map((phrase, index) => {
+              const match = savedTimings.find((saved) => Math.abs(saved.startSeconds - phrase.startSeconds) <= 0.75)
+                ?? savedTimings[index];
+              return match?.wordTimings?.length ? alignTrailerWordTimingsToEditedPhrase(phrase, match) : phrase;
+            });
+          }
+        }
+        if (!workerTranscriptSegments?.some((segment) => segment.wordTimings?.length)
+          && candidateForCaption.captionMode === "automatic") {
+          try {
+            const transcribe = seams.transcribe ?? ((audioPath, onProgress) => transcribeTrailerAudioSnapshot(audioPath, onProgress, "groq"));
+            const timedSource = await transcribe(snapshot.audioPath, () => undefined);
+            const editedPhrases = normalizeTrailerTranscriptionSegments(transcriptText, durationSeconds);
+            const timedPhrases = (timedSource.segments ?? []).map((timed, index) => {
+              const edited = editedPhrases[index];
+              if (!edited || !timed.wordTimings?.length) return timed;
+              return alignTrailerWordTimingsToEditedPhrase(edited, timed);
+            });
+            if (timedPhrases.some((segment) => segment.wordTimings?.length)) {
+              workerTranscriptSegments = timedPhrases;
+              workerTranscriptProvider = "groq";
+              workerTranscriptModelId = timedSource.modelId ?? config.transcription.groqModel;
+              workerTranscriptContractVersion = timedSource.contractVersion ?? GROQ_TRAILER_TRANSCRIPT_CONTRACT;
+              await saveWordTimingSidecar(candidateDirectory, candidateForCaption.audioSha256, timedPhrases);
+            }
+          } catch (error) {
+            console.warn(`[trailer-candidate] word timing recovery unavailable candidate=${candidate.candidateId}: ${error instanceof Error ? error.message : String(error)}`);
+          }
+        }
+        if (!workerTranscriptSegments?.length && workerTranscriptProvider === "groq" &&
+          workerTranscriptModelId && workerTranscriptContractVersion === GROQ_TRAILER_TRANSCRIPT_CONTRACT) {
+          workerTranscriptSegments = normalizeTrailerTranscriptionSegments(transcriptText, durationSeconds);
+        }
+        const aligned = await align({ candidate: candidateForCaption, audioPath: snapshot.audioPath });
         const sourceAudioHash = await sha256File(snapshot.audioPath);
         captionState = {
           status: "waveform_only",
           reasonCode: aligned.status === "unavailable"
-            ? aligned.reason === "model_unavailable" ? "model_unavailable"
-              : aligned.reason === "aligner_unavailable" ? "aligner_unavailable" : "alignment_failed"
+            ? aligned.reason === "transcript_unavailable" ? "transcript_unavailable" : "alignment_failed"
             : "alignment_provenance_stale",
           audioSha256: candidateForCaption.audioSha256,
           transcriptSha256: candidateForCaption.trailerTranscriptSha256,
-          alignerVersion: aligned.alignerVersion ?? null,
           modelId: aligned.modelId ?? null,
-          modelRevision: aligned.modelRevision ?? null,
-          modelSha256: aligned.modelSha256 ?? null,
           profileRevision: candidateForCaption.profileRevision,
         };
-        const legacyAlignmentProvenanceValid = aligned.modelRevision === TRAILER_CAPTION_MODEL_REVISION
-          && aligned.modelId === TRAILER_CAPTION_MODEL_ID
-          && aligned.alignerVersion === TRAILER_CAPTION_ALIGNER_VERSION;
-        const workerCueProvenanceValid = Boolean(workerTranscriptSegments?.length);
+        const groqCueProvenanceValid = aligned.provider === "groq" &&
+          aligned.modelId === workerTranscriptModelId &&
+          aligned.contractVersion === workerTranscriptContractVersion &&
+          workerTranscriptContractVersion === GROQ_TRAILER_TRANSCRIPT_CONTRACT &&
+          Boolean(workerTranscriptSegments?.length);
         if (
           aligned.status === "aligned" && aligned.words &&
           aligned.audioSha256 === sourceAudioHash && aligned.audioSha256 === candidateForCaption.audioSha256 &&
           aligned.transcriptSha256 === candidateForCaption.trailerTranscriptSha256 &&
-          (legacyAlignmentProvenanceValid || workerCueProvenanceValid) &&
+          groqCueProvenanceValid &&
           aligned.profileId === candidateForCaption.profileId && aligned.profileRevision === candidateForCaption.profileRevision
         ) {
           captionState = { ...captionState, status: "waveform_only", reasonCode: "alignment_coverage_insufficient" };
           const quality = config.trailerCaptionUnsafeTestMode ? {
             eligible: true,
             reason: "unsafe_test_override",
-          } : evaluateTrailerCaptionQuality({
+          } : evaluateGroqTrailerCaptionQuality({
             transcript: transcriptText,
-            words: aligned.words,
+            cues: aligned.words,
             durationSeconds,
             sourceBytes: snapshot.sourceBytes,
-            reference: seams.captionReferenceWords,
-            calibration: seams.captionCalibration ?? null,
-            capacity: seams.captionCapacity ?? null,
-            alignmentProvenance: legacyAlignmentProvenanceValid ? {
-              alignerVersion: aligned.alignerVersion ?? "",
-              modelId: aligned.modelId ?? "",
-              modelRevision: aligned.modelRevision ?? "",
-              modelSha256: aligned.modelSha256 ?? "",
-            } : undefined,
+            provider: aligned.provider ?? null,
+            modelId: aligned.modelId ?? null,
+            contractVersion: aligned.contractVersion ?? null,
+            runtimeImageDigest: config.trailerCaptionRuntimeImageDigest,
+            calibration: captionEvidence?.calibration ?? null,
+            capacity: captionEvidence?.capacity ?? null,
           });
           if (quality.eligible) {
             if (!trailerCandidateRepository.updateCaptionState(candidate.candidateId, captionRevision, {
@@ -348,6 +426,7 @@ const processTrailerCandidateInternal = async (
             const reasonCodes: Record<string, TrailerCandidateCaptionProvenance["reasonCode"]> = {
               calibration_unavailable: "quality_calibration_unavailable",
               capacity_unavailable: "capacity_unavailable",
+          transcription_provenance_mismatch: "quality_calibration_unavailable",
               cue_coverage_insufficient: "alignment_coverage_insufficient",
               invalid_cue_timing: "alignment_timing_invalid",
               quality_below_calibration: "quality_below_calibration",
