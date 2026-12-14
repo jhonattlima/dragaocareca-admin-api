@@ -12,6 +12,7 @@
 
 - Preserve millisecond cue starts and per-word start/end times, deterministically combine duplicate phrase starts, clamp cue ends, and retain recognized text.
 - Render each Groq phrase as its own ASS event, but drive karaoke fill word by word from Groq timing rather than stretching the fill across the phrase's inferred end. Keep bounded wrapping and safe margins below the waveform.
+- Use the same 75 pt caption size throughout. Split phrases that exceed the reserved two-line area into consecutive timed cards instead of shrinking the text. Use white unfilled text and black karaoke fill; profile revision is 3.
 - Keep audio-bound word timing in a private candidate sidecar and copy it into transcript-edit revisions. Existing candidates without this evidence recover word times from Groq once when regenerated, then retain the sidecar.
 - Replace the active WhisperX/Wav2Vec calibration evaluator with a Groq-specific contract. The retired WhisperX alignment service and its synthetic fixtures have been removed.
 - Persist transcript provider, model ID, and timestamp-contract version in additive SQLite columns. Existing candidate rows migrate with null provenance and cannot be treated as Groq-certified.
@@ -54,7 +55,7 @@ The separate earlier stage RSS measurements (base 404,336 KiB, captions 374,144 
 - `npm run verify:trailer-worker-transcription`
 - `npm run verify:trailer-caption-quality`
 - `npm run verify:trailer-candidate-captions`
-- A real local preview was rendered from the existing episode 362 VPS sample using its unchanged audio SHA-256 `74fd810e95aa39b65deb396eacef57303f7f8974530b76229c7fd74da717d3fd`; the ASS contains 52 word-level karaoke cues. The preview is `/tmp/dc-groq-word-karaoke-7bFhVp/DC362-Groq-word-karaoke-preview.mp4`, SHA-256 `61ee3235886eaf596a878ba72c0a9deeca42f8e21873b261d08414952bbc05f2`, 2,453,994 bytes, 14.56 s, H.264/AAC, 1280×1280, SAR 1:1. The candidate profile, evidence gate, unsafe-mode setting, and VPS media were not changed.
+- The owner approved the word-level synchronization preview and requested a uniform font size and white/black karaoke colors. The refreshed profile-revision-3 render is `/tmp/dc-groq-word-karaoke-v3/DC362-Groq-word-karaoke-preview-white-black.mp4`, SHA-256 `000648eedd95eee9d2c393e083aa1b9e6dea66adbdd21b414951a3715db65964`, 2,407,982 bytes, 14.56 s, H.264/AAC, 1280×1280, SAR 1:1. It keeps Montserrat ExtraBold at 75 pt and splits long phrases into consecutive cards of up to two lines. Review of this style update is pending. The candidate evidence gate, unsafe-mode setting, and VPS media were not changed.
 
 The fake-only candidate test confirms the accepted synthetic evidence path, fallback when the artifact is absent, provenance/digest mismatch rejection, malformed timing rejection, and additive SQLite migration. These fixtures are not production calibration evidence.
 

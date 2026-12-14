@@ -146,9 +146,11 @@ than defining a second visual profile.
 The profile produces a 1280×1280 square H.264 Main/AAC MP4 with square pixels
 and fast-start metadata. It uses one centered cyan-to-magenta cline waveform
 above a reserved bottom caption zone. When reviewed timed word cues are
-available, captions use bundled Montserrat ExtraBold at 75 pt, karaoke red to
-blue, at most two lines, and 35 px horizontal padding. Caption layout is fixed
-below the waveform; unavailable captions do not change the waveform-only path.
+available, captions use bundled Montserrat ExtraBold at a consistent 75 pt,
+white text with black karaoke fill, at most two lines per timed card, and 35 px
+horizontal padding. Long phrases are split into consecutive cards rather than
+shrinking the font. Caption layout is fixed below the waveform; unavailable
+captions do not change the waveform-only path.
 The bundled font is under SIL Open Font License 1.1 (`assets/fonts/OFL.txt`).
 
 Verify the profile contract with `npm run verify:trailer-render-profile`; run a

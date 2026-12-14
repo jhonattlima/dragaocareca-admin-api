@@ -2,7 +2,7 @@ import path from "node:path";
 
 export const TRAILER_RENDER_VISUAL_PROFILE = Object.freeze({
   profileId: "square-reels-karaoke-v2",
-  revision: 2,
+  revision: 3,
   width: 1280,
   height: 1280,
   frameRate: 25,
@@ -24,8 +24,8 @@ export const TRAILER_RENDER_VISUAL_PROFILE = Object.freeze({
     fontName: "Montserrat",
     fontFile: path.resolve(__dirname, "../../assets/fonts/Montserrat-ExtraBold.ttf"),
     fontSize: 75,
-    primaryColor: "&H000000FF", // ASS uses BBGGRR: red
-    secondaryColor: "&H00FF0000", // ASS uses BBGGRR: blue
+    primaryColor: "&H00000000", // ASS karaoke fill uses black (BBGGRR)
+    secondaryColor: "&H00FFFFFF", // Unfilled caption text is white (BBGGRR)
     outlineColor: "&H00000000",
     outlinePx: 3,
     horizontalPadding: 35,
@@ -90,30 +90,27 @@ const hexColorToRgb = (value: string): [number, number, number] => {
 const colorChannelExpression = (start: number, end: number): string =>
   start === end ? String(start) : `${start}+(${end - start})*X/W`;
 
-const fitCaptionPhrase = (text: string): { fontSize: number; lines: string[] } => {
-  const options = [
-    { fontSize: TRAILER_RENDER_VISUAL_PROFILE.captions.fontSize, maxCharacters: 24, maxLines: 2 },
-    { fontSize: 55, maxCharacters: 33, maxLines: 3 },
-    { fontSize: 40, maxCharacters: 45, maxLines: 4 },
-  ];
-  for (const option of options) {
-    const lines: string[] = [];
-    let line = "";
-    for (const word of text.split(/\s+/u)) {
-      const candidate = line ? `${line} ${word}` : word;
-      if (line && candidate.length > option.maxCharacters) {
-        lines.push(line);
-        line = word;
-      } else {
-        line = candidate;
-      }
+const wrapCaptionPhrase = (text: string): string[][] => {
+  const maxCharacters = 24;
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/u)) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (line && candidate.length > maxCharacters) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = candidate;
     }
-    if (line) lines.push(line);
-    if (lines.length <= option.maxLines && lines.every((value) => value.length <= option.maxCharacters)) {
-      return { fontSize: option.fontSize, lines };
-    }
+    if (line.length > maxCharacters) throw new Error("Caption word exceeds the safe subtitle width");
   }
-  throw new Error("Caption phrase exceeds the safe subtitle area");
+  if (line) lines.push(line);
+  // Keep the text size and reserved vertical area constant. Long phrases are
+  // emitted as consecutive, timed two-line cards instead of shrinking the font.
+  const cards: string[][] = [];
+  const maxLines = TRAILER_RENDER_VISUAL_PROFILE.captions.maxLines;
+  for (let index = 0; index < lines.length; index += maxLines) cards.push(lines.slice(index, index + maxLines));
+  return cards;
 };
 
 export const buildTrailerAssCaptions = (cues: TrailerCaptionCue[]): string => {
@@ -143,30 +140,41 @@ export const buildTrailerAssCaptions = (cues: TrailerCaptionCue[]): string => {
       word.startSeconds >= 0 && word.endSeconds > word.startSeconds && safeAssText(word.text)
     );
     for (const phrase of words) {
-      const fit = fitCaptionPhrase(safeAssText(phrase.text));
       const phraseTokens = safeAssText(phrase.text).split(/\s+/u);
       const timingTokens = phrase.wordTimings?.length === phraseTokens.length ? phrase.wordTimings : null;
-      let elapsed = phrase.startSeconds;
+      const cards = wrapCaptionPhrase(safeAssText(phrase.text));
       let tokenIndex = 0;
-      const timedText = fit.lines.map((line) => line.split(/\s+/u).map((token) => {
-        const timing = timingTokens?.[tokenIndex];
-        tokenIndex += 1;
-        if (!timing) return token;
-        const gap = Math.max(0, Math.round((timing.startSeconds - elapsed) * 100));
-        const wordDuration = Math.max(1, Math.round((timing.endSeconds - timing.startSeconds) * 100));
-        elapsed = Math.max(elapsed, timing.endSeconds);
-        return `${gap > 0 ? `{\\k${gap}}` : ""}{\\kf${wordDuration}}${token}`;
-      }).join(" ")).join("\\N");
-      const duration = Math.max(1, Math.round((phrase.endSeconds - phrase.startSeconds) * 100));
-      const text = timingTokens
-        ? `{\\fs${fit.fontSize}}${timedText}`
-        : `{\\fs${fit.fontSize}\\kf${duration}}${fit.lines.join("\\N")}`;
-      // Keep each phrase as a separate dialogue event, but advance karaoke
-      // word by word using Groq's timestamps instead of spreading one fill
-      // across the full phrase duration.
-      // Combining adjacent phrases into one event made later lines appear
-      // before their own cue time and allowed long phrases to escape the frame.
-      events.push(`Dialogue: 0,${formatAssTime(phrase.startSeconds)},${formatAssTime(phrase.endSeconds)},Reels,,${profile.captions.horizontalPadding},${profile.captions.horizontalPadding},,${text}`);
+      let elapsed = phrase.startSeconds;
+      let consumedTokens = 0;
+      for (const card of cards) {
+        const cardTokens = card.flatMap((line) => line.split(/\s+/u));
+        const cardStartIndex = tokenIndex;
+        const timedLines = card.map((line) => line.split(/\s+/u).map((token) => {
+          const timing = timingTokens?.[tokenIndex];
+          tokenIndex += 1;
+          if (!timing) return token;
+          const gap = Math.max(0, Math.round((timing.startSeconds - elapsed) * 100));
+          const wordDuration = Math.max(1, Math.round((timing.endSeconds - timing.startSeconds) * 100));
+          elapsed = Math.max(elapsed, timing.endSeconds);
+          return `${gap > 0 ? `{\\k${gap}}` : ""}{\\kf${wordDuration}}${token}`;
+        }).join(" ")).join("\\N");
+        let cardStart = phrase.startSeconds;
+        let cardEnd = phrase.endSeconds;
+        if (timingTokens) {
+          cardStart = timingTokens[cardStartIndex].startSeconds;
+          cardEnd = timingTokens[cardStartIndex + cardTokens.length - 1].endSeconds;
+        } else if (cards.length > 1) {
+          const totalTokens = phraseTokens.length;
+          cardStart = phrase.startSeconds + (phrase.endSeconds - phrase.startSeconds) * consumedTokens / totalTokens;
+          cardEnd = phrase.startSeconds + (phrase.endSeconds - phrase.startSeconds) * (consumedTokens + cardTokens.length) / totalTokens;
+        }
+        consumedTokens += cardTokens.length;
+        const duration = Math.max(1, Math.round((cardEnd - cardStart) * 100));
+        const text = timingTokens
+          ? timedLines
+          : `{\\kf${duration}}${card.join("\\N")}`;
+        events.push(`Dialogue: 0,${formatAssTime(cardStart)},${formatAssTime(cardEnd)},Reels,,${profile.captions.horizontalPadding},${profile.captions.horizontalPadding},,${text}`);
+      }
     }
   }
 

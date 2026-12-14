@@ -59,6 +59,9 @@ const run = (): void => {
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.width, 1280);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.height, 1280);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.fontSize, 75);
+  assert.equal(TRAILER_RENDER_VISUAL_PROFILE.revision, 3);
+  assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.primaryColor, "&H00000000");
+  assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.secondaryColor, "&H00FFFFFF");
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.maxLines, 2);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.horizontalPadding, 35);
   assert.ok(TRAILER_RENDER_VISUAL_PROFILE.captions.anchorY > TRAILER_RENDER_VISUAL_PROFILE.captions.reservedTop);
@@ -82,8 +85,9 @@ const run = (): void => {
   ] }]);
   assert.ok(ass.includes("PlayResY: 1280"));
   assert.ok(ass.includes("Style: Reels,Montserrat,75"));
-  assert.equal(ass.split(/\r?\n/u).filter((line) => line.startsWith("Dialogue:")).length, 1, "a Groq phrase stays in one timed ASS event");
+  assert.equal(ass.split(/\r?\n/u).filter((line) => line.startsWith("Dialogue:")).length, 2, "long Groq phrases split into consecutive fixed-size cards");
   assert.ok(ass.includes("\\N"), "a long Groq phrase wraps within its fixed area");
+  assert.equal(ass.includes("{\\fs55}") || ass.includes("{\\fs40}"), false, "all captions keep one font size");
   assert.ok(ass.includes("｛") && ass.includes("＼pos(1,1)"), "transcript text cannot inject ASS override tags");
   assert.ok(ass.includes(",35,35,35,1"), "caption anchor remains fixed by the ASS style margin");
 
