@@ -4,14 +4,15 @@
 
 ## Production state
 
-- The active trailer transcript contract uses Groq timestamped phrase segments, currently model `whisper-large-v3-turbo`.
+- The active trailer transcript contract requests Groq word and phrase timestamps (`groq-verbose-json-word-timestamps/trailer-ms-v2`), currently model `whisper-large-v3-turbo`.
 - Production still has `TRAILER_CAPTION_UNSAFE_TEST_MODE=true`; no calibration artifact or runtime image digest has been installed. `TRAILER_CANDIDATE_RETENTION_DAYS` remains unset.
 - No production database row, episode media, trailer candidate, approved trailer, environment value, or retention policy was changed.
 
 ## Feat-03 implementation on this branch
 
-- Preserve millisecond cue starts, deterministically combine duplicate starts, clamp cue ends, and retain recognized text.
-- Render each Groq phrase as its own ASS event, with bounded wrapping and safe margins below the waveform.
+- Preserve millisecond cue starts and per-word start/end times, deterministically combine duplicate phrase starts, clamp cue ends, and retain recognized text.
+- Render each Groq phrase as its own ASS event, but drive karaoke fill word by word from Groq timing rather than stretching the fill across the phrase's inferred end. Keep bounded wrapping and safe margins below the waveform.
+- Keep audio-bound word timing in a private candidate sidecar and copy it into transcript-edit revisions. Existing candidates without this evidence recover word times from Groq once when regenerated, then retain the sidecar.
 - Replace the active WhisperX/Wav2Vec calibration evaluator with a Groq-specific contract. The retired WhisperX alignment service and its synthetic fixtures have been removed.
 - Persist transcript provider, model ID, and timestamp-contract version in additive SQLite columns. Existing candidate rows migrate with null provenance and cannot be treated as Groq-certified.
 - Load an owner-reviewed evidence bundle from a private file configured by `TRAILER_CAPTION_EVIDENCE_PATH`. The runtime also requires `TRAILER_CAPTION_RUNTIME_IMAGE_DIGEST` to exactly match the capacity record. Missing, malformed, legacy, mismatched, or unapproved evidence fails closed to waveform-only output.
@@ -53,6 +54,7 @@ The separate earlier stage RSS measurements (base 404,336 KiB, captions 374,144 
 - `npm run verify:trailer-worker-transcription`
 - `npm run verify:trailer-caption-quality`
 - `npm run verify:trailer-candidate-captions`
+- A real local preview was rendered from the existing episode 362 VPS sample using its unchanged audio SHA-256 `74fd810e95aa39b65deb396eacef57303f7f8974530b76229c7fd74da717d3fd`; the ASS contains 52 word-level karaoke cues. The preview is `/tmp/dc-groq-word-karaoke-7bFhVp/DC362-Groq-word-karaoke-preview.mp4`, SHA-256 `61ee3235886eaf596a878ba72c0a9deeca42f8e21873b261d08414952bbc05f2`, 2,453,994 bytes, 14.56 s, H.264/AAC, 1280×1280, SAR 1:1. The candidate profile, evidence gate, unsafe-mode setting, and VPS media were not changed.
 
 The fake-only candidate test confirms the accepted synthetic evidence path, fallback when the artifact is absent, provenance/digest mismatch rejection, malformed timing rejection, and additive SQLite migration. These fixtures are not production calibration evidence.
 

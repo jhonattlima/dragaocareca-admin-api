@@ -11,7 +11,7 @@ import {
   TRAILER_CAPTION_METRIC_VERSION,
   type TrailerCaptionEvidenceBundle,
 } from "../services/trailer-caption-calibration.service";
-const GROQ_TRAILER_TRANSCRIPT_CONTRACT = "groq-verbose-json-segments/trailer-ms-v1";
+const GROQ_TRAILER_TRANSCRIPT_CONTRACT = "groq-verbose-json-word-timestamps/trailer-ms-v2";
 
 const hash = (value: Buffer | string): string => createHash("sha256").update(value).digest("hex");
 
@@ -94,7 +94,16 @@ const run = async (): Promise<void> => {
           status: "done", provider: "groq", modelId: "whisper-large-v3-turbo",
           contractVersion: GROQ_TRAILER_TRANSCRIPT_CONTRACT,
         });
-        return candidates.trailerCandidateRepository.findById(created.candidateId)!;
+        const candidate = candidates.trailerCandidateRepository.findById(created.candidateId)!;
+        const snapshot = await candidateService.trailerCandidateStoragePath(candidate.snapshotRelativePath);
+        await fs.promises.writeFile(path.join(snapshot, "groq-word-timings.json"), JSON.stringify({
+          audioSha256: candidate.audioSha256,
+          segments: [
+            { startSeconds: 0.2, endSeconds: 1.1, text: "Olá", wordTimings: [{ startSeconds: 0.2, endSeconds: 0.55, text: "Olá" }] },
+            { startSeconds: 1.1, endSeconds: 3, text: "mundo", wordTimings: [{ startSeconds: 1.1, endSeconds: 1.55, text: "mundo" }] },
+          ],
+        }));
+        return candidate;
       };
       const evidence: TrailerCaptionEvidenceBundle = {
         schemaVersion: 1,
@@ -193,6 +202,9 @@ const run = async (): Promise<void> => {
       assert.equal(editedCandidate.trailerTranscriptionProvider, "groq", "manual text edits inherit trusted source provenance from the current Groq transcript");
       assert.equal(editedCandidate.trailerTranscriptionModelId, "whisper-large-v3-turbo");
       assert.equal(editedCandidate.trailerTranscriptionContractVersion, GROQ_TRAILER_TRANSCRIPT_CONTRACT);
+      const copiedTimingPath = await candidateService.trailerCandidateStoragePath(path.join(editedCandidate.snapshotRelativePath, "groq-word-timings.json"));
+      assert.equal(JSON.parse(await fs.promises.readFile(copiedTimingPath, "utf8")).audioSha256, editedCandidate.audioSha256,
+        "word-level timings are carried into transcript-edit regeneration candidates");
 
       const second = await createFixture(992052, transcript);
       const secondTranscriptPath = await candidateService.trailerCandidateExistingFilePath(second.trailerTranscriptRelativePath!);
@@ -274,6 +286,24 @@ const run = async (): Promise<void> => {
       assert.equal(noCapacityReady.status, "ready");
       assert.equal(noCapacityReady.captionStatus, "waveform_only");
       assert.equal(noCapacityReady.captionReasonCode, "capacity_unavailable");
+
+      const timingRecovery = await createFixture(992060, transcript);
+      const timingRecoveryDirectory = await candidateService.trailerCandidateStoragePath(timingRecovery.snapshotRelativePath);
+      await fs.promises.unlink(path.join(timingRecoveryDirectory, "groq-word-timings.json"));
+      await worker.processTrailerCandidate(timingRecovery, {
+        availableBytes: async () => 2 ** 40,
+        processRunner: fakeRunner,
+        captionEvidence: evidence,
+        transcribe: async () => ({
+          text: transcript, provider: "groq", modelId: "whisper-large-v3-turbo", contractVersion: GROQ_TRAILER_TRANSCRIPT_CONTRACT,
+          segments: [
+            { startSeconds: 0.2, endSeconds: 1.1, text: "Olá", wordTimings: [{ startSeconds: 0.2, endSeconds: 0.55, text: "Olá" }] },
+            { startSeconds: 1.1, endSeconds: 3, text: "mundo", wordTimings: [{ startSeconds: 1.1, endSeconds: 1.55, text: "mundo" }] },
+          ],
+        }),
+      });
+      const recoveredTimingFile = JSON.parse(await fs.promises.readFile(path.join(timingRecoveryDirectory, "groq-word-timings.json"), "utf8")) as { segments?: unknown[] };
+      assert.equal(recoveredTimingFile.segments?.length, 2, "legacy ready transcripts acquire and retain precise word timings on regeneration");
 
       const poorTiming = await createFixture(992057, transcript);
       const invalidWords = [

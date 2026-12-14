@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { normalizeTrailerTranscriptionSegments } from "../services/episode-transcription.service";
+import { alignTrailerWordTimingsToEditedPhrase, normalizeTrailerTranscriptionSegments } from "../services/episode-transcription.service";
 
 const transcript = [
   "0:00 Primeiro trecho do trailer.",
@@ -40,4 +40,20 @@ assert.equal(outOfRangeCue.length, 1, "out-of-range provider text stays availabl
 assert.equal(outOfRangeCue[0].text, "Fala após o fim do áudio.");
 assert.ok(outOfRangeCue[0].startSeconds > 4, "the caption quality gate can reject the invalid timing explicitly");
 
-console.log("Trailer worker transcription verifier passed: timestamped cues are normalized and source results remain distinguishable.");
+const editedPhrase = alignTrailerWordTimingsToEditedPhrase(
+  { startSeconds: 0.2, endSeconds: 1.8, text: "Olá querido mundo" },
+  {
+    startSeconds: 0.2, endSeconds: 1.8, text: "Olá mundo",
+    wordTimings: [
+      { startSeconds: 0.2, endSeconds: 0.5, text: "Olá" },
+      { startSeconds: 0.8, endSeconds: 1.2, text: "mundo" },
+    ],
+  },
+);
+assert.deepEqual(editedPhrase.wordTimings?.map((word) => word.text), ["Olá", "querido", "mundo"]);
+assert.equal(editedPhrase.wordTimings?.[0].startSeconds, 0.2, "unchanged words retain Groq's original timing");
+assert.equal(editedPhrase.wordTimings?.[1].startSeconds, 0.5, "an inserted correction is interpolated only into the uncovered gap");
+assert.equal(editedPhrase.wordTimings?.[1].endSeconds, 0.8);
+assert.equal(editedPhrase.wordTimings?.[2].startSeconds, 0.8, "subsequent matched words retain their original onset");
+
+console.log("Trailer worker transcription verifier passed: timestamped cues normalize and edited words retain precise adjacent timing.");

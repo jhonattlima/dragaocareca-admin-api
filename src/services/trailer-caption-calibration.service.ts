@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import type { TrailerTimedWord } from "./trailer-render-profile.service";
 
 export const TRAILER_CAPTION_PROVIDER = "groq" as const;
-export const TRAILER_CAPTION_CONTRACT_VERSION = "groq-verbose-json-segments/trailer-ms-v1" as const;
+export const TRAILER_CAPTION_CONTRACT_VERSION = "groq-verbose-json-word-timestamps/trailer-ms-v2" as const;
 export const TRAILER_CAPTION_METRIC_VERSION = "groq-phrase-caption-metrics/v1" as const;
 
 export type TrailerCaptionAlignmentResult = {

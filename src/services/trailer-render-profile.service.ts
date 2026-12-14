@@ -41,6 +41,7 @@ export type TrailerTimedWord = {
   startSeconds: number;
   endSeconds: number;
   text: string;
+  wordTimings?: Array<Pick<TrailerTimedWord, "startSeconds" | "endSeconds" | "text">>;
 };
 
 export type TrailerCaptionCue = {
@@ -143,9 +144,26 @@ export const buildTrailerAssCaptions = (cues: TrailerCaptionCue[]): string => {
     );
     for (const phrase of words) {
       const fit = fitCaptionPhrase(safeAssText(phrase.text));
+      const phraseTokens = safeAssText(phrase.text).split(/\s+/u);
+      const timingTokens = phrase.wordTimings?.length === phraseTokens.length ? phrase.wordTimings : null;
+      let elapsed = phrase.startSeconds;
+      let tokenIndex = 0;
+      const timedText = fit.lines.map((line) => line.split(/\s+/u).map((token) => {
+        const timing = timingTokens?.[tokenIndex];
+        tokenIndex += 1;
+        if (!timing) return token;
+        const gap = Math.max(0, Math.round((timing.startSeconds - elapsed) * 100));
+        const wordDuration = Math.max(1, Math.round((timing.endSeconds - timing.startSeconds) * 100));
+        elapsed = Math.max(elapsed, timing.endSeconds);
+        return `${gap > 0 ? `{\\k${gap}}` : ""}{\\kf${wordDuration}}${token}`;
+      }).join(" ")).join("\\N");
       const duration = Math.max(1, Math.round((phrase.endSeconds - phrase.startSeconds) * 100));
-      const text = `{\\fs${fit.fontSize}\\kf${duration}}${fit.lines.join("\\N")}`;
-      // Groq supplies phrase-level times, so keep one ASS event per phrase.
+      const text = timingTokens
+        ? `{\\fs${fit.fontSize}}${timedText}`
+        : `{\\fs${fit.fontSize}\\kf${duration}}${fit.lines.join("\\N")}`;
+      // Keep each phrase as a separate dialogue event, but advance karaoke
+      // word by word using Groq's timestamps instead of spreading one fill
+      // across the full phrase duration.
       // Combining adjacent phrases into one event made later lines appear
       // before their own cue time and allowed long phrases to escape the frame.
       events.push(`Dialogue: 0,${formatAssTime(phrase.startSeconds)},${formatAssTime(phrase.endSeconds)},Reels,,${profile.captions.horizontalPadding},${profile.captions.horizontalPadding},,${text}`);

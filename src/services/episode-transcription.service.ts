@@ -41,9 +41,10 @@ export type TrailerTranscriptionSegment = {
   startSeconds: number;
   endSeconds: number;
   text: string;
+  wordTimings?: Array<{ startSeconds: number; endSeconds: number; text: string }>;
 };
 
-export const GROQ_TRAILER_TRANSCRIPT_CONTRACT = "groq-verbose-json-segments/trailer-ms-v1" as const;
+export const GROQ_TRAILER_TRANSCRIPT_CONTRACT = "groq-verbose-json-word-timestamps/trailer-ms-v2" as const;
 
 const execFileAsync = promisify(execFile);
 const tempRoot = path.resolve(os.tmpdir(), "dragaocareca-episode-transcription");
@@ -84,7 +85,8 @@ type GeminiResponse = {
 
 type GroqTranscriptionResponse = {
   text?: string;
-  segments?: Array<{ start?: number; text?: string }>;
+  segments?: Array<{ start?: number; end?: number; text?: string }>;
+  words?: Array<{ start?: number; end?: number; word?: string }>;
   error?: { message?: string };
 };
 
@@ -447,6 +449,7 @@ const runCloudTranscription = async (
   timestampOffsetSeconds = 0,
   inlineQuotaRetry = false,
   preserveTimestampPrecision = false,
+  wordTimings?: Array<{ startSeconds: number; endSeconds: number; text: string }>,
 ): Promise<string> => {
   if (provider === "groq") {
     const audioBytes = await fs.promises.readFile(wavPath);
@@ -455,6 +458,10 @@ const runCloudTranscription = async (
     form.append("model", config.transcription.groqModel);
     form.append("language", config.transcription.language);
     form.append("response_format", "verbose_json");
+    if (wordTimings) {
+      form.append("timestamp_granularities[]", "word");
+      form.append("timestamp_granularities[]", "segment");
+    }
     form.append("temperature", "0");
     const request = () => fetch(`${config.summary.groqApiBaseUrl.replace(/\/+$/, "")}/audio/transcriptions`, {
       method: "POST",
@@ -469,6 +476,16 @@ const runCloudTranscription = async (
     }
     if (!response.ok) throw new Error(`Groq transcription failed (${response.status}): ${body.error?.message ?? "unknown error"}`);
     console.info(`[transcription] provider=groq chunk=${path.basename(wavPath)} chars=${body.text?.length ?? 0}`);
+    if (wordTimings && body.words?.length) {
+      wordTimings.push(...body.words.flatMap((word) => {
+        const startSeconds = Number(word.start) + timestampOffsetSeconds;
+        const endSeconds = Number(word.end) + timestampOffsetSeconds;
+        const text = word.word?.trim() ?? "";
+        return Number.isFinite(startSeconds) && Number.isFinite(endSeconds) && endSeconds > startSeconds && text
+          ? [{ startSeconds, endSeconds, text }]
+          : [];
+      }));
+    }
     if (body.segments?.length) {
       return formatTranscriptSegments(
         body.segments.map((segment) => ({ start: segment.start ?? 0, text: segment.text ?? "" })),
@@ -488,6 +505,7 @@ export const transcribeAudioWithCloudProvider = async (
   isCurrent: () => boolean = () => true,
   inlineQuotaRetry = false,
   preserveTimestampPrecision = false,
+  wordTimings?: Array<{ startSeconds: number; endSeconds: number; text: string }>,
 ): Promise<string> => {
   ensureTempRoot();
   const workingDir = fs.mkdtempSync(path.join(tempRoot, `${provider}-episode-`));
@@ -496,7 +514,7 @@ export const transcribeAudioWithCloudProvider = async (
   const chunkTexts: string[] = [];
 
   try {
-    const checkpoint = await openTranscriptionCheckpoint({
+    const checkpoint = preserveTimestampPrecision ? null : await openTranscriptionCheckpoint({
       root: path.join(path.dirname(config.media.trailerCandidatesRoot), "transcription-checkpoints"),
       audioPath,
       // Trailer transcripts retain millisecond cue starts; isolate them from
@@ -506,10 +524,10 @@ export const transcribeAudioWithCloudProvider = async (
       language: config.transcription.language,
       chunkSeconds: cloudChunkDurationSeconds,
     });
-    checkpoint.assertReady();
+    checkpoint?.assertReady();
     for (let index = 0; index < totalChunks; index += 1) {
       if (!isCurrent()) throw new Error("Transcription canceled or superseded");
-      const cached = checkpoint.getChunk(index);
+      const cached = checkpoint?.getChunk(index);
       if (cached) {
         chunkTexts.push(cached);
         onProgress?.(clampProgress(((index + 1) / totalChunks) * 100));
@@ -526,10 +544,11 @@ export const transcribeAudioWithCloudProvider = async (
       let text: string;
       try {
         text = normalizeTranscriptText(await runCloudTranscription(
-          chunkPath, provider, chunkStart, inlineQuotaRetry, preserveTimestampPrecision,
+          chunkPath, provider, chunkStart, inlineQuotaRetry, preserveTimestampPrecision, wordTimings,
         ));
       } catch (error) {
         if (error instanceof TranscriptionDeferredError) {
+          if (!checkpoint) throw error;
           throw await checkpoint.defer(error.retryAt - Date.now());
         }
         throw error;
@@ -540,15 +559,15 @@ export const transcribeAudioWithCloudProvider = async (
         })), 0, preserveTimestampPrecision ? "milliseconds" : "seconds"),
         durationSeconds > 0 ? Math.min(cloudChunkDurationSeconds, remainingSeconds) : 0,
       );
-      await checkpoint.assertSourceUnchanged();
-      await checkpoint.saveChunk(index, text);
+      await checkpoint?.assertSourceUnchanged();
+      await checkpoint?.saveChunk(index, text);
       chunkTexts.push(text);
       await fs.promises.rm(chunkPath, { force: true });
       onProgress?.(clampProgress(((index + 1) / totalChunks) * 100));
     }
     const transcript = normalizeTranscriptText(chunkTexts.join("\n\n"));
     if (!transcript) throw new Error(`${provider} transcription completed without output`);
-    await checkpoint.assertSourceUnchanged();
+    await checkpoint?.assertSourceUnchanged();
     assertTranscriptTimestampQuality(transcript, durationSeconds);
     return transcript;
   } finally {
@@ -606,13 +625,14 @@ export const transcribeTrailerAudioSnapshot = async (
   const configurationError = getTranscriptionConfigurationError(requestedProvider);
   if (configurationError) throw new Error(configurationError);
   if (requestedProvider === "groq") {
-    const text = await serializeSpeech(() => transcribeAudioWithCloudProvider(audioPath, "groq", onProgress, undefined, true, true));
+    const wordTimings: Array<{ startSeconds: number; endSeconds: number; text: string }> = [];
+    const text = await serializeSpeech(() => transcribeAudioWithCloudProvider(audioPath, "groq", onProgress, undefined, true, true, wordTimings));
     return {
       text,
       provider: "groq",
       modelId: config.transcription.groqModel,
       contractVersion: GROQ_TRAILER_TRANSCRIPT_CONTRACT,
-      segments: await buildTrailerTranscriptionSegments(text, audioPath),
+      segments: await buildTrailerTranscriptionSegments(text, audioPath, wordTimings),
     };
   }
   let provider: TranscriptionProvider = requestedProvider;
@@ -671,13 +691,99 @@ export const normalizeTrailerTranscriptionSegments = (
   });
 };
 
+const normalizeWordForTimingMatch = (word: string): string => word
+  .normalize("NFD")
+  .replace(/\p{M}/gu, "")
+  .toLocaleLowerCase()
+  .replace(/[^\p{L}\p{N}]/gu, "");
+
+/** Reuse exact Groq word timings and interpolate only words changed by an operator. */
+export const alignTrailerWordTimingsToEditedPhrase = (
+  editedPhrase: TrailerTranscriptionSegment,
+  sourcePhrase: TrailerTranscriptionSegment,
+): TrailerTranscriptionSegment => {
+  const sourceTimings = sourcePhrase.wordTimings ?? [];
+  const editedWords = editedPhrase.text.split(/\s+/u).filter(Boolean);
+  const sourceWords = sourcePhrase.text.split(/\s+/u).filter(Boolean);
+  if (!sourceTimings.length || !editedWords.length || sourceWords.length !== sourceTimings.length || editedWords.length > 200 || sourceWords.length > 200) {
+    return editedPhrase;
+  }
+
+  const rows = editedWords.length + 1;
+  const columns = sourceWords.length + 1;
+  const lcs = Array.from({ length: rows }, () => Array<number>(columns).fill(0));
+  for (let edited = editedWords.length - 1; edited >= 0; edited -= 1) {
+    for (let source = sourceWords.length - 1; source >= 0; source -= 1) {
+      lcs[edited][source] = normalizeWordForTimingMatch(editedWords[edited]) === normalizeWordForTimingMatch(sourceWords[source])
+        ? 1 + lcs[edited + 1][source + 1]
+        : Math.max(lcs[edited + 1][source], lcs[edited][source + 1]);
+    }
+  }
+
+  const matched = new Map<number, number>();
+  let editedIndex = 0;
+  let sourceIndex = 0;
+  while (editedIndex < editedWords.length && sourceIndex < sourceWords.length) {
+    if (normalizeWordForTimingMatch(editedWords[editedIndex]) === normalizeWordForTimingMatch(sourceWords[sourceIndex])) {
+      matched.set(editedIndex, sourceIndex);
+      editedIndex += 1;
+      sourceIndex += 1;
+    } else if (lcs[editedIndex + 1][sourceIndex] >= lcs[editedIndex][sourceIndex + 1]) {
+      editedIndex += 1;
+    } else {
+      sourceIndex += 1;
+    }
+  }
+
+  const timings: Array<{ startSeconds: number; endSeconds: number; text: string } | undefined> = Array(editedWords.length).fill(undefined);
+  for (const [edited, source] of matched) timings[edited] = { ...sourceTimings[source], text: editedWords[edited] };
+  let cursor = 0;
+  while (cursor < editedWords.length) {
+    if (timings[cursor]) { cursor += 1; continue; }
+    const first = cursor;
+    while (cursor < editedWords.length && !timings[cursor]) cursor += 1;
+    const after = cursor;
+    const previous = timings[first - 1];
+    const next = timings[after];
+    const lower = previous?.endSeconds ?? editedPhrase.startSeconds;
+    const upper = next?.startSeconds ?? editedPhrase.endSeconds;
+    const intervalEnd = upper > lower ? upper : lower + Math.max(0.04, (editedPhrase.endSeconds - editedPhrase.startSeconds) * 0.08);
+    const count = after - first;
+    const slice = (intervalEnd - lower) / count;
+    for (let index = first; index < after; index += 1) {
+      const startSeconds = lower + slice * (index - first);
+      const endSeconds = lower + slice * (index - first + 1);
+      timings[index] = { startSeconds, endSeconds, text: editedWords[index] };
+    }
+  }
+  return { ...editedPhrase, wordTimings: timings as Array<{ startSeconds: number; endSeconds: number; text: string }> };
+};
+
 const buildTrailerTranscriptionSegments = async (
   transcript: string,
   audioPath: string,
-): Promise<TrailerTranscriptionSegment[]> => normalizeTrailerTranscriptionSegments(
-  transcript,
-  await getAudioDurationSeconds(audioPath).catch(() => 0),
-);
+  wordTimings: Array<{ startSeconds: number; endSeconds: number; text: string }> = [],
+): Promise<TrailerTranscriptionSegment[]> => {
+  const phrases = normalizeTrailerTranscriptionSegments(transcript, await getAudioDurationSeconds(audioPath).catch(() => 0));
+  if (!wordTimings.length) return phrases;
+  let cursor = 0;
+  return phrases.map((phrase) => {
+    const phraseWords = phrase.text.split(/\s+/u).filter(Boolean);
+    const matched: typeof wordTimings = [];
+    for (const token of phraseWords) {
+      const normalized = token.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+      let match = -1;
+      for (let index = cursor; index < Math.min(wordTimings.length, cursor + 8); index += 1) {
+        const candidate = wordTimings[index].text.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+        if (candidate === normalized) { match = index; break; }
+      }
+      if (match < 0) continue;
+      matched.push(wordTimings[match]);
+      cursor = match + 1;
+    }
+    return { ...phrase, ...(matched.length === phraseWords.length ? { wordTimings: matched } : {}) };
+  });
+};
 
 const transcribeEpisode = async (episode: EpisodeRow): Promise<string> => {
   const audioPath = await buildAudioPath(episode);

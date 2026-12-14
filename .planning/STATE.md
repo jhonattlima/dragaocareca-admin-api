@@ -25,14 +25,14 @@ current_plan: 4
 See: .planning/PROJECT.md (updated 2026-08-21)
 
 **Core value:** Serve the public frontend with stable backend-owned data contracts so page rendering no longer depends on legacy PHP responses or client-side reconstruction rules.
-**Current focus:** Feat-03 recertification of Groq-timed trailer captions. A local feature branch now preserves fractional phrase timestamps, normalizes duplicate starts, and renders bounded phrase events. Human review and representative capacity evidence remain pending; production unsafe mode and retention configuration are unchanged.
+**Current focus:** Feat-03 recertification of Groq-timed trailer captions. The branch now requests word-level Groq timestamps and drives karaoke fill word by word, retaining audio-bound timings between transcript edits. Human review and representative capacity evidence remain pending; production unsafe mode and retention configuration are unchanged.
 
 ## Current Position
 
 Phase: Milestone v1.4 complete
 Plan: Feat-03 quick task — interim report in ecosystem planning
 Status: In progress on `Feat-03-recetificar-legendas-groq`; owner preview review and further Groq-specific calibration work remain
-Last activity: 2026-12-13 — Groq trailer cue precision and phrase-level caption layout were corrected locally; no production deployment/configuration change
+Last activity: 2026-12-14 — karaoke fill now follows Groq word timestamps; local render verified from a VPS sample; no production deployment/configuration change
 
 ## Accumulated Context
 
@@ -151,7 +151,7 @@ Recent decisions affecting current work:
 
 ### TD-001: Deploy remote-only transcription
 
-The application tries Gemini first for episode and trailer speech-to-text, falls back to Groq on error, and leaves the transcript available for manual correction if both fail. Local ASR is not used. Trailer timed captions currently use phrase timestamps returned by Groq's hosted `whisper-large-v3-turbo` model; WhisperX/Wav2Vec calibration and alignment code is legacy and does not certify the current path. Feat-03 is replacing that evidence. Production still has `TRAILER_CAPTION_UNSAFE_TEST_MODE=true`; do not disable it until human-reviewed Groq references, target-image capacity, and a Groq-specific fail-closed gate are complete. `TRAILER_CANDIDATE_RETENTION_DAYS` remains unset pending a separate retention decision.
+The application tries Gemini first for episode and trailer speech-to-text, falls back to Groq on error, and leaves the transcript available for manual correction if both fail. Local ASR is not used. Timed trailer karaoke now requests Groq word timestamps and preserves them privately across transcript edits; if a candidate lacks word timing, the worker attempts one Groq timing pass and still falls back safely to waveform-only output if unavailable. WhisperX/Wav2Vec calibration and alignment code is retired. Production still has `TRAILER_CAPTION_UNSAFE_TEST_MODE=true`; do not disable it until human-reviewed Groq references, target-image capacity, and a Groq-specific fail-closed gate are complete. `TRAILER_CANDIDATE_RETENTION_DAYS` remains unset pending a separate retention decision.
 
 ## Session Continuity
 

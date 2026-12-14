@@ -8,6 +8,7 @@ import { trailerCandidateRepository, type TrailerCandidateRow, type TrailerCandi
 import { acquireTrailerCandidateFileUse, cleanupTrailerCandidateFiles } from "../services/trailer-candidate-file-cleanup.service";
 import {
   GROQ_TRAILER_TRANSCRIPT_CONTRACT,
+  alignTrailerWordTimingsToEditedPhrase,
   normalizeTrailerTranscriptionSegments,
   transcribeTrailerAudioSnapshot,
   type TrailerTranscriptionSegment,
@@ -74,6 +75,33 @@ const sha256File = async (filePath: string): Promise<string> => {
   const digest = createHash("sha256");
   for await (const chunk of fs.createReadStream(filePath)) digest.update(chunk as Buffer);
   return digest.digest("hex");
+};
+
+const loadWordTimingSidecar = async (candidateDirectory: string, audioSha256: string): Promise<TrailerTranscriptionSegment[] | null> => {
+  try {
+    const sidecarPath = path.join(candidateDirectory, "groq-word-timings.json");
+    const stat = await fs.promises.lstat(sidecarPath);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 1_000_000) return null;
+    const parsed = JSON.parse(await fs.promises.readFile(sidecarPath, "utf8")) as {
+      audioSha256?: unknown; segments?: unknown;
+    };
+    if (parsed.audioSha256 !== audioSha256 || !Array.isArray(parsed.segments)) return null;
+    return parsed.segments as TrailerTranscriptionSegment[];
+  } catch { return null; }
+};
+
+const saveWordTimingSidecar = async (
+  candidateDirectory: string,
+  audioSha256: string,
+  segments: TrailerTranscriptionSegment[],
+): Promise<void> => {
+  if (!segments.some((segment) => segment.wordTimings?.length)) return;
+  const timingPath = path.join(candidateDirectory, "groq-word-timings.json");
+  const timingTemporaryPath = `${timingPath}.partial`;
+  await fs.promises.writeFile(timingTemporaryPath, JSON.stringify({ audioSha256, segments }), {
+    flag: "wx", mode: TRAILER_CANDIDATE_SHARED_FILE_MODE,
+  });
+  await fs.promises.rename(timingTemporaryPath, timingPath);
 };
 
 const safelyRemovePartial = async (relativePath: string): Promise<void> => {
@@ -200,6 +228,9 @@ const processTrailerCandidateInternal = async (
         const temporaryTranscriptPath = `${finalTranscriptPath}.partial`;
         await fs.promises.writeFile(temporaryTranscriptPath, bytes, { flag: "wx", mode: TRAILER_CANDIDATE_SHARED_FILE_MODE });
         await fs.promises.rename(temporaryTranscriptPath, finalTranscriptPath);
+        if (result.provider === "groq" && result.segments) {
+          await saveWordTimingSidecar(candidateDirectory, claimed.audioSha256, result.segments);
+        }
         transcriptValid = true;
         trailerCandidateRepository.updateTrailerTranscript(candidate.candidateId, {
           status: "done", progress: 100, relativePath, sha256: transcriptHash, provider: result.provider,
@@ -282,13 +313,49 @@ const processTrailerCandidateInternal = async (
           }
           return;
         }
-        const aligned = await align({ candidate: candidateForCaption, audioPath: snapshot.audioPath });
         const transcriptFilePath = await trailerCandidateExistingFilePath(candidateForCaption.trailerTranscriptRelativePath!);
         const transcriptText = await fs.promises.readFile(transcriptFilePath, "utf8");
+        if (!workerTranscriptSegments?.some((segment) => segment.wordTimings?.length)) {
+          const savedTimings = await loadWordTimingSidecar(candidateDirectory, candidateForCaption.audioSha256);
+          if (savedTimings?.length) {
+            workerTranscriptProvider = "groq";
+            workerTranscriptModelId = workerTranscriptModelId ?? config.transcription.groqModel;
+            workerTranscriptContractVersion = GROQ_TRAILER_TRANSCRIPT_CONTRACT;
+            const editedPhrases = normalizeTrailerTranscriptionSegments(transcriptText, durationSeconds);
+            workerTranscriptSegments = editedPhrases.map((phrase, index) => {
+              const match = savedTimings.find((saved) => Math.abs(saved.startSeconds - phrase.startSeconds) <= 0.75)
+                ?? savedTimings[index];
+              return match?.wordTimings?.length ? alignTrailerWordTimingsToEditedPhrase(phrase, match) : phrase;
+            });
+          }
+        }
+        if (!workerTranscriptSegments?.some((segment) => segment.wordTimings?.length)
+          && candidateForCaption.captionMode === "automatic") {
+          try {
+            const transcribe = seams.transcribe ?? ((audioPath, onProgress) => transcribeTrailerAudioSnapshot(audioPath, onProgress, "groq"));
+            const timedSource = await transcribe(snapshot.audioPath, () => undefined);
+            const editedPhrases = normalizeTrailerTranscriptionSegments(transcriptText, durationSeconds);
+            const timedPhrases = (timedSource.segments ?? []).map((timed, index) => {
+              const edited = editedPhrases[index];
+              if (!edited || !timed.wordTimings?.length) return timed;
+              return alignTrailerWordTimingsToEditedPhrase(edited, timed);
+            });
+            if (timedPhrases.some((segment) => segment.wordTimings?.length)) {
+              workerTranscriptSegments = timedPhrases;
+              workerTranscriptProvider = "groq";
+              workerTranscriptModelId = timedSource.modelId ?? config.transcription.groqModel;
+              workerTranscriptContractVersion = timedSource.contractVersion ?? GROQ_TRAILER_TRANSCRIPT_CONTRACT;
+              await saveWordTimingSidecar(candidateDirectory, candidateForCaption.audioSha256, timedPhrases);
+            }
+          } catch (error) {
+            console.warn(`[trailer-candidate] word timing recovery unavailable candidate=${candidate.candidateId}: ${error instanceof Error ? error.message : String(error)}`);
+          }
+        }
         if (!workerTranscriptSegments?.length && workerTranscriptProvider === "groq" &&
           workerTranscriptModelId && workerTranscriptContractVersion === GROQ_TRAILER_TRANSCRIPT_CONTRACT) {
           workerTranscriptSegments = normalizeTrailerTranscriptionSegments(transcriptText, durationSeconds);
         }
+        const aligned = await align({ candidate: candidateForCaption, audioPath: snapshot.audioPath });
         const sourceAudioHash = await sha256File(snapshot.audioPath);
         captionState = {
           status: "waveform_only",

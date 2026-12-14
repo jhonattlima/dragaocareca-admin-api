@@ -87,6 +87,17 @@ const run = (): void => {
   assert.ok(ass.includes("｛") && ass.includes("＼pos(1,1)"), "transcript text cannot inject ASS override tags");
   assert.ok(ass.includes(",35,35,35,1"), "caption anchor remains fixed by the ASS style margin");
 
+  const wordTimedAss = buildTrailerAssCaptions([{ words: [{
+    startSeconds: 0, endSeconds: 3, text: "Eu falo rápido",
+    wordTimings: [
+      { startSeconds: 0, endSeconds: 0.2, text: "Eu" },
+      { startSeconds: 0.25, endSeconds: 0.6, text: "falo" },
+      { startSeconds: 0.62, endSeconds: 1.1, text: "rápido" },
+    ],
+  }] }]);
+  assert.ok(wordTimedAss.includes("{\\kf20}Eu {\\k5}{\\kf35}falo {\\k2}{\\kf48}rápido"), "karaoke fill follows individual Groq word onsets and durations");
+  assert.equal(wordTimedAss.includes("{\\kf300}Eu falo rápido"), false, "karaoke does not stretch one fill across the full phrase");
+
   const captionArgs = buildTrailerCaptionRenderArgs({ inputVideoPath: "/fixture/base.mp4", assPath: "/fixture/captions.ass", outputPath: "/fixture/final.mp4" });
   const captionFilter = captionArgs[captionArgs.indexOf("-vf") + 1];
   assert.ok(captionFilter.includes("fontsdir="));
