@@ -32,7 +32,8 @@ metricsRouter.get("/site-usage", requireAuth, async (req, res, next) => {
   try {
     const rawDays = typeof req.query.days === "string" ? Number.parseInt(req.query.days, 10) : 30;
     const days = Number.isFinite(rawDays) && rawDays > 0 ? rawDays : 30;
-    res.json(await getSiteUsageMetricsSafe(days));
+    const includeVisitorsSeries = req.query.visitorsSeries === "true";
+    res.json(await getSiteUsageMetricsSafe(days, includeVisitorsSeries));
   } catch (error) {
     next(error);
   }

@@ -11,7 +11,7 @@ export type SiteUsageMetrics = {
   range: { requestedDays: number; currentStart: string; currentEnd: string; previousStart: string; previousEnd: string; timeZone: string };
   totals: { pageviews: number; visitors: number; sessions: number; bounces: number; totalTimeSeconds: number };
   comparison: { pageviews: number; visitors: number; sessions: number; bounces: number; totalTimeSeconds: number };
-  series: Array<{ date: string; pageviews: number; sessions: number }>;
+  series: Array<{ date: string; pageviews: number; sessions: number; visitors?: number }>;
   topPages: Array<{ label: string; value: number }>;
   referrers: Array<{ label: string; value: number }>;
   campaigns: Array<{ label: string; value: number }>;
@@ -83,7 +83,7 @@ const stats = (value: unknown) => {
   };
 };
 
-export async function getSiteUsageMetrics(days = 30, fetcher: Fetcher = globalThis.fetch): Promise<SiteUsageMetrics> {
+export async function getSiteUsageMetrics(days = 30, fetcher: Fetcher = globalThis.fetch, includeVisitorsSeries = false): Promise<SiteUsageMetrics> {
   if (!config.umami.enabled) throw new Error("Umami metrics are disabled.");
   if (!config.umami.websiteId || !config.umami.username || !config.umami.password) throw new Error("Missing Umami metrics credentials.");
   const safeDays = Math.min(Math.max(Math.trunc(days), 1), 366);
@@ -94,7 +94,7 @@ export async function getSiteUsageMetrics(days = 30, fetcher: Fetcher = globalTh
   const [currentStats, previousStats, pageviews, paths, referrers, campaigns, browsers, operatingSystems, devices] = await Promise.all([
     requestJson(`${base}/stats?${params(start, end)}`, token, fetcher),
     requestJson(`${base}/stats?${params(previousStart, previousEnd)}`, token, fetcher),
-    requestJson(`${base}/pageviews?${params(start, end, "&unit=day")}`, token, fetcher),
+    requestJson(`${base}/pageviews?${params(start, end, "&unit=day&timezone=America%2FSao_Paulo")}`, token, fetcher),
     requestJson(`${base}/metrics?${params(start, end, "&type=path&limit=10")}`, token, fetcher),
     requestJson(`${base}/metrics?${params(start, end, "&type=referrer&limit=10")}`, token, fetcher),
     requestJson(`${base}/metrics?${params(start, end, "&type=utmSource&limit=10")}`, token, fetcher),
@@ -106,18 +106,68 @@ export async function getSiteUsageMetrics(days = 30, fetcher: Fetcher = globalTh
   const previous = stats(previousStats);
   const views = (pageviews ?? {}) as UmamiPageviews;
   const sessions = new Map((views.sessions ?? []).map((point) => [String(point.x), asNumber(point.y)]));
+  const series: SiteUsageMetrics["series"] = (views.pageviews ?? []).map((point) => ({ date: String(point.x), pageviews: asNumber(point.y), sessions: sessions.get(String(point.x)) ?? 0 }));
+  if (includeVisitorsSeries) {
+    const visitors = await getSiteUsageVisitorSeries(start, end, token, fetcher);
+    const byDate = new Map(visitors.map((point) => [point.date, point.visitors]));
+    for (const point of series) {
+      const key = dateKeyInSaoPaulo(point.date);
+      point.visitors = byDate.get(key) ?? 0;
+    }
+  }
   return {
     source: "umami", fetchedAt: new Date().toISOString(), ok: true,
     range: { requestedDays: safeDays, currentStart: start.toISOString(), currentEnd: end.toISOString(), previousStart: previousStart.toISOString(), previousEnd: previousEnd.toISOString(), timeZone: "America/Sao_Paulo" },
     totals: current, comparison: previous,
-    series: (views.pageviews ?? []).map((point) => ({ date: String(point.x), pageviews: asNumber(point.y), sessions: sessions.get(String(point.x)) ?? 0 })),
+    series,
     topPages: toRows(paths), referrers: toRows(referrers), campaigns: toRows(campaigns), browsers: toRows(browsers), operatingSystems: toRows(operatingSystems), devices: toRows(devices),
   };
 }
 
-export async function getSiteUsageMetricsSafe(days = 30): Promise<SiteUsageMetrics | SiteUsageMetricsError> {
+const dateKeyInSaoPaulo = (date: string | Date): string => {
+  if (typeof date === "string" && /^\d{4}-\d{2}-\d{2}/.test(date)) return date.slice(0, 10);
+  const formatter = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" });
+  const parts = Object.fromEntries(formatter.formatToParts(typeof date === "string" ? new Date(date) : date).map((part) => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+};
+
+async function getSiteUsageVisitorSeries(start: Date, end: Date, token: string, fetcher: Fetcher): Promise<Array<{ date: string; visitors: number }>> {
+  const startKey = dateKeyInSaoPaulo(start);
+  const endKey = dateKeyInSaoPaulo(end);
+  const keys: string[] = [];
+  const cursor = new Date(`${startKey}T00:00:00Z`);
+  const last = new Date(`${endKey}T00:00:00Z`);
+  while (cursor <= last && keys.length < 366) {
+    keys.push(cursor.toISOString().slice(0, 10));
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+
+  const localMidnightUtc = (key: string): number => {
+    const nominalUtc = Date.parse(`${key}T00:00:00Z`);
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(new Date(nominalUtc));
+    const value = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+    const renderedAsUtc = Date.UTC(Number(value.year), Number(value.month) - 1, Number(value.day), Number(value.hour), Number(value.minute), Number(value.second));
+    return nominalUtc - (renderedAsUtc - nominalUtc);
+  };
+  const base = `${config.umami.baseUrl.replace(/\/+$/, "")}/api/websites/${encodeURIComponent(config.umami.websiteId)}`;
+  const results: Array<{ date: string; visitors: number }> = [];
+  const batchSize = 6;
+  for (let offset = 0; offset < keys.length; offset += batchSize) {
+    const batch = keys.slice(offset, offset + batchSize);
+    const values = await Promise.all(batch.map(async (key) => {
+      const from = localMidnightUtc(key);
+      const to = localMidnightUtc(new Date(Date.parse(`${key}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)) - 1;
+      const raw = await requestJson(`${base}/stats?startAt=${from}&endAt=${to}`, token, fetcher);
+      return { date: key, visitors: stats(raw).visitors };
+    }));
+    results.push(...values);
+  }
+  return results;
+}
+
+export async function getSiteUsageMetricsSafe(days = 30, includeVisitorsSeries = false): Promise<SiteUsageMetrics | SiteUsageMetricsError> {
   try {
-    return await getSiteUsageMetrics(days);
+    return await getSiteUsageMetrics(days, globalThis.fetch, includeVisitorsSeries);
   } catch (error) {
     const details = error instanceof Error ? error.message : String(error);
     const code = details === "Umami metrics are disabled." ? "disabled" : details === "Missing Umami metrics credentials." ? "missing_credentials" : "fetch_failed";
