@@ -31,7 +31,18 @@ These remain machine observations, not human-reviewed references:
 
 Final preview SHA-256: `5b3df01e574bc5478a5000dc86c73667f1549f443f7b4c05b17727fe37199f04`; 2,603,753 bytes; 14.56 s; H.264/AAC; 1280×1280; SAR 1:1. End-to-end transcription/render/validation took 59.1 s for this short trailer. The artifact is local and untracked.
 
-An earlier benchmark on the same deployed image measured about 47.1 s for base render (404,336 KiB peak RSS), 15.0 s for caption pass (374,144 KiB), 0.139 s for probing, and 1.12 s for decode validation. The subtitle layout changed afterward, so the caption stage needs a fresh measurement. A 45-second base render exceeded two minutes and was stopped; typical/long capacity and concurrency remain uncertified.
+### Bounded capacity runs on the deployed image
+
+Both runs used image `sha256:2a4334b46cdaa93769c2c93685af1563a21cbfa43910c4e4292737c48364dd64`, with the final branch renderer mounted read-only, one CPU, 768 MiB memory, network disabled, source episode directory read-only, and all output in container `tmpfs`. One render job ran at a time. Captions were synthetic phrases for render-load measurement only; these are not Groq accuracy or human-reference results.
+
+| Internal episode ID | Audio SHA-256 | Duration | Base render | Caption render | Decode validation | Output bytes / SHA-256 | Container memory peak |
+|---|---|---:|---:|---:|---:|---|---:|
+| 366 | `b8df17ef1fcf32a2f965f7c1dac7bd14f0b5332cd444e0de763a15284625ef5e` | 16.326531 s | 57.37 s | 15.53 s | 1.40 s | 2,938,390 / `6c3e9d7a005ec9ae22834512aa12ce46c81acdf8a17748552b52bdb013915b61` | 398,307,328 bytes |
+| 373 | `9d4c35c81bf265b80786c62837ae571ec852119aa0389c0d57cafe74891cce80` | 44.982857 s | 161.06 s | 39.94 s | 3.92 s | 6,897,399 / `46c9cf7ec71e26f54585a7595419927e76a8594c4fe558d28ca89dfdfa43fd57` | 402,223,104 bytes |
+
+Both outputs validated as H.264 Main/AAC, 1280×1280, SAR 1:1, and decoded without errors. The 45-second run completed within its per-process 255-second renderer timeout. A prior safety-capped run stopped at 180 seconds; its timeout was shorter than the worker limit and was inconclusive. The 45-second run took about 205 seconds across base render, caption render, and decode validation, excluding Groq transcription and small probe steps. This supports serial rendering for these tested sizes under the current 768 MiB/one-CPU container limit. It does not establish multi-job or multi-replica capacity, trailers longer than 45 seconds, or end-to-end Groq latency. The worker processes one pending candidate at a time per API process; concurrency beyond one was not tested.
+
+The separate earlier stage RSS measurements (base 404,336 KiB, captions 374,144 KiB, decode validation 76,080 KiB) predate the final caption layout and are superseded for this capacity sample by the isolated container peaks above.
 
 ## Verification completed
 
@@ -47,7 +58,8 @@ The fake-only candidate test confirms the accepted synthetic evidence path, fall
 
 - Owner review of the actual preview: phrase text, timing against audio, line breaks, waveform separation, and legibility.
 - Build a representative human-reviewed reference set with short, typical, and longer trailer samples.
-- Re-measure the final renderer and capacity on the exact immutable API image with bounded concurrency.
+- Extend capacity evidence to trailers longer than 45 seconds and decide whether deployment ever runs more than one API replica; current measurements cover one worker at concurrency one.
+- Obtain owner review of Groq transcript/timing and real caption previews; synthetic capacity captions are not a substitute.
 - Produce and install the evidence file and matching runtime image digest only after the reference review passes.
 - Do not disable the unsafe override or set candidate retention until those gates pass and retention safeguards/duration are separately decided.
 
