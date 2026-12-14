@@ -384,6 +384,16 @@ export const createTrailerCandidateWithTranscript = async (
   }
   const sourceFingerprint = fingerprint(sources);
   if (sourceFingerprint !== expectedSourceFingerprint) throw new StaleTrailerCandidateSourceError();
+  const sourceCandidate = trailerCandidateRepository.findCurrentByFingerprint(episodeId, sourceFingerprint, "automatic");
+  const inheritedGroqProvenance = sourceCandidate?.trailerTranscriptionProvider === "groq" &&
+    sourceCandidate.trailerTranscriptionModelId &&
+    sourceCandidate.trailerTranscriptionContractVersion === "groq-verbose-json-segments/trailer-ms-v1"
+    ? {
+      provider: "groq",
+      modelId: sourceCandidate.trailerTranscriptionModelId,
+      contractVersion: sourceCandidate.trailerTranscriptionContractVersion,
+    }
+    : null;
 
   const candidateRoot = await assertPrivateTrailerCandidateRoot();
   const candidateId = randomUUID();
@@ -407,7 +417,9 @@ export const createTrailerCandidateWithTranscript = async (
       trailerTranscriptStatus: "done",
       trailerTranscriptRelativePath: transcriptRelativePath,
       trailerTranscriptSha256: transcriptSha256,
-      trailerTranscriptionProvider: "operator",
+      trailerTranscriptionProvider: inheritedGroqProvenance?.provider ?? "operator",
+      trailerTranscriptionModelId: inheritedGroqProvenance?.modelId ?? null,
+      trailerTranscriptionContractVersion: inheritedGroqProvenance?.contractVersion ?? null,
       captionMode,
       profileId: TRAILER_RENDER_VISUAL_PROFILE.profileId,
       profileRevision: TRAILER_RENDER_VISUAL_PROFILE.revision,

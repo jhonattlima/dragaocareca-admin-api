@@ -1,47 +1,54 @@
 # Feat-03 — Groq timed-caption recertification (interim evidence)
 
-**Status: DRAFT — owner review and representative capacity evidence are still required.** This document does not approve the caption feature or production settings.
+**Status: DRAFT — human reference review and representative capacity measurements are still required.** This document does not approve timed captions or production settings.
 
-## Current production state
+## Production state
 
-- The API's timed-caption path uses phrase timestamps from Groq's `verbose_json` transcription result. The active model observed during the VPS run was `whisper-large-v3-turbo`.
-- The old calibration code still identifies WhisperX 3.8.6 and the Wav2Vec2 Portuguese model. That evidence does not certify Groq phrase timestamps.
-- `TRAILER_CAPTION_UNSAFE_TEST_MODE` remains enabled in production. `TRAILER_CANDIDATE_RETENTION_DAYS` remains unset. Neither setting was changed for this task.
-- No production database row, episode media, trailer candidate, approved trailer, or persistent configuration was changed.
+- The active trailer transcript contract uses Groq timestamped phrase segments, currently model `whisper-large-v3-turbo`.
+- Production still has `TRAILER_CAPTION_UNSAFE_TEST_MODE=true`; no calibration artifact or runtime image digest has been installed. `TRAILER_CANDIDATE_RETENTION_DAYS` remains unset.
+- No production database row, episode media, trailer candidate, approved trailer, environment value, or retention policy was changed.
 
-## Corrections implemented on the Feat-03 branch
+## Feat-03 implementation on this branch
 
-- Keep up to millisecond precision from the Groq segment start through trailer transcript formatting; episode transcripts retain their existing whole-second format and separate checkpoint identity.
-- Sort phrase cues deterministically, combine duplicate starts without dropping recognized text, and clamp each cue end to the next cue start.
-- Render each Groq phrase as its own timed ASS event. Do not merge adjacent phrases into a shared event or invent word-level timing.
-- Wrap and size long phrase text within the reserved caption area, preserve 35 px side margins, and reject phrases that cannot fit the safe area. Existing waveform-only fallback remains available.
-
-The renderer's prior `WrapStyle: 2` disabled automatic word wrapping; event-level zero margins and explicit positioning also bypassed the configured padding. The current implementation does explicit bounded line layout. See the [libass ASS format guide](https://github.com/libass/libass/wiki/ASS-File-Format-Guide) for the wrapping and event-margin rules.
+- Preserve millisecond cue starts, deterministically combine duplicate starts, clamp cue ends, and retain recognized text.
+- Render each Groq phrase as its own ASS event, with bounded wrapping and safe margins below the waveform.
+- Replace the active WhisperX/Wav2Vec calibration evaluator with a Groq-specific contract. The retired WhisperX alignment service and its synthetic fixtures have been removed.
+- Persist transcript provider, model ID, and timestamp-contract version in additive SQLite columns. Existing candidate rows migrate with null provenance and cannot be treated as Groq-certified.
+- Load an owner-reviewed evidence bundle from a private file configured by `TRAILER_CAPTION_EVIDENCE_PATH`. The runtime also requires `TRAILER_CAPTION_RUNTIME_IMAGE_DIGEST` to exactly match the capacity record. Missing, malformed, legacy, mismatched, or unapproved evidence fails closed to waveform-only output.
+- The evidence bundle must include Groq provider/model/contract, reference-set ID and SHA-256, sample count, reviewer/date, observed corpus WER/coverage/timing error, acceptance thresholds, exact runtime image digest, peak memory, maximum duration/input size, and tested concurrency. The parser requires the observed corpus metrics to satisfy the recorded thresholds. No real thresholds or values have been invented on this branch.
+- Per-candidate gating additionally checks transcript-vs-cue token coverage/word error, cue ordering, overlap, duration bounds, source size, provider/model/contract provenance, and exact runtime image digest. Human timing measurements are corpus-level because no human ground-truth exists for every future trailer.
+- No evidence artifact is accepted yet. The unsafe override remains available for the existing production behavior; turning it off without an installed, matching evidence bundle keeps output on waveform-only fallback.
 
 ## VPS sample observations
 
-These are operational observations, not a human-reviewed reference set:
+These remain machine observations, not human-reviewed references:
 
 | Input | Groq output | Normalization | Notes |
 |---|---:|---:|---|
-| Existing trailer files for API episode IDs 362, 366, 369, 371, and 373 | 79 phrase segments in the initial five-file inspection | Whole-second truncation was present before the fix | Duplicate starts occurred in IDs 366 and 369; the transcript text was retained. |
-| Episode ID 369, retested against the current contract | 14 raw segments | 14 normalized cues; 0 overlaps; no duplicate starts in this response | Fractional start times were observed (e.g. 2.22 s, 2.78 s, 4.16 s). The source hash was unchanged. |
-| Episode ID 362, final preview run | 14.550204 s; 7 raw segments; transcript 311 characters | 7 cues; 6 fractional starts; 0 duplicate starts; 0 overlaps | Audio SHA-256: `74fd810e95aa39b65deb396eacef57303f7f8974530b76229c7fd74da717d3fd`. API ID 362's artwork is labeled DC 346; internal IDs and public episode numbers differ. |
+| Existing trailer files for API episode IDs 362, 366, 369, 371, and 373 | 79 phrase segments in the initial five-file inspection | Whole-second truncation was present before the precision fix | Duplicate starts occurred in IDs 366 and 369. |
+| Episode ID 369, retested against the current contract | 14 raw segments | 14 normalized cues; 0 overlaps; fractional starts observed | Source hash was unchanged. |
+| Episode ID 362, final preview run | 14.550204 s; 7 raw segments; transcript 311 characters | 7 cues; 6 fractional starts; 0 duplicate starts; 0 overlaps | Audio SHA-256: `74fd810e95aa39b65deb396eacef57303f7f8974530b76229c7fd74da717d3fd`. Artwork label is public DC346; internal API ID differs. |
 
-Final preview output SHA-256: `5b3df01e574bc5478a5000dc86c73667f1549f443f7b4c05b17727fe37199f04`; 2,603,753 bytes; 14.56 s; H.264/AAC; 1280×1280; SAR 1:1. The API returned HTTP 200 after the test, and no test checkpoint directory remained in persistent storage.
+Final preview SHA-256: `5b3df01e574bc5478a5000dc86c73667f1549f443f7b4c05b17727fe37199f04`; 2,603,753 bytes; 14.56 s; H.264/AAC; 1280×1280; SAR 1:1. End-to-end transcription/render/validation took 59.1 s for this short trailer. The artifact is local and untracked.
 
-The MP4 was generated from the deployed API image (`sha256:2a4334b46cdaa93769c2c93685af1563a21cbfa43910c4e4292737c48364dd64`) in a temporary `/dev/shm` directory with one Groq transcription and the current local Feat-03 build. The image runs with a 768 MiB memory limit and one CPU. End-to-end transcription/render/validation took 59.1 seconds for this 14.55-second trailer; this number is not separated into render, encode, and validation stages.
+An earlier benchmark on the same deployed image measured about 47.1 s for base render (404,336 KiB peak RSS), 15.0 s for caption pass (374,144 KiB), 0.139 s for probing, and 1.12 s for decode validation. The subtitle layout changed afterward, so the caption stage needs a fresh measurement. A 45-second base render exceeded two minutes and was stopped; typical/long capacity and concurrency remain uncertified.
 
-An earlier bounded benchmark on the same API image and a 14.55-second trailer measured approximately 47.1 seconds for the base render (404,336 KiB peak), 15.0 seconds for the caption pass (374,144 KiB peak), 0.139 seconds for probing, and 1.12 seconds for full decode validation. The subtitle layout has since changed, so rerun the caption-stage measurement for final capacity evidence.
+## Verification completed
 
-An attempted render for a 45-second input exceeded two minutes in the base-render stage and was stopped before completion. It did not produce a passing long-duration capacity result. The currently observed evidence therefore does **not** establish capacity for typical or long trailers or concurrent jobs.
+- `npm run build`
+- `npm run verify:transcript-quality`
+- `npm run verify:trailer-worker-transcription`
+- `npm run verify:trailer-caption-quality`
+- `npm run verify:trailer-candidate-captions`
 
-## Human review and release gates
+The fake-only candidate test confirms the accepted synthetic evidence path, fallback when the artifact is absent, provenance/digest mismatch rejection, malformed timing rejection, and additive SQLite migration. These fixtures are not production calibration evidence.
 
-- **Human transcript/timing/visual review:** pending. The owner must review the final preview against the audio and confirm the phrase text, cue timing, wrapping, reserved space, waveform separation, and legibility.
-- **Representative sample set:** incomplete. Include short, typical, and longer trailers and record audio hashes, human-reviewed reference text/timings, provider/model/contract, and machine metrics separately from human judgments.
-- **Capacity:** incomplete. Measure the exact target image for representative lengths and record render time, peak memory, output validation, and bounded worker concurrency without stressing the production service.
-- **Runtime gate:** incomplete. The current calibration evaluator still contains WhisperX/Wav2Vec-specific provenance and does not yet consume an accepted Groq calibration artifact. Do not disable the unsafe override until the Groq-specific fail-closed gate is implemented and evidence is accepted.
-- **Retention:** no duration has been approved. Do not set a retention duration or delete candidates as part of this recertification.
+## Remaining gates
 
-The current preview is an untracked review artifact outside the repository; it is not a calibration approval record.
+- Owner review of the actual preview: phrase text, timing against audio, line breaks, waveform separation, and legibility.
+- Build a representative human-reviewed reference set with short, typical, and longer trailer samples.
+- Re-measure the final renderer and capacity on the exact immutable API image with bounded concurrency.
+- Produce and install the evidence file and matching runtime image digest only after the reference review passes.
+- Do not disable the unsafe override or set candidate retention until those gates pass and retention safeguards/duration are separately decided.
+
+No deploy was performed. The VPS remained healthy, and no production media or data was modified.

@@ -325,6 +325,8 @@ CREATE TABLE IF NOT EXISTS trailer_candidate_versions (
   trailer_transcript_relative_path TEXT,
   trailer_transcript_sha256 TEXT,
   trailer_transcription_provider TEXT,
+  trailer_transcription_model_id TEXT,
+  trailer_transcription_contract_version TEXT,
   trailer_transcript_error_category TEXT,
   caption_mode TEXT NOT NULL DEFAULT 'automatic' CHECK (caption_mode IN ('automatic', 'disabled')),
   caption_status TEXT NOT NULL DEFAULT 'waveform_only' CHECK (caption_status IN ('checking', 'eligible', 'aligning', 'rendering', 'included', 'waveform_only', 'unavailable')),
@@ -617,6 +619,8 @@ export const ensureTrailerCandidateTranscriptColumns = (database: DatabaseSync):
   if (!names.has("trailer_transcript_relative_path")) database.exec("ALTER TABLE trailer_candidate_versions ADD COLUMN trailer_transcript_relative_path TEXT");
   if (!names.has("trailer_transcript_sha256")) database.exec("ALTER TABLE trailer_candidate_versions ADD COLUMN trailer_transcript_sha256 TEXT");
   if (!names.has("trailer_transcription_provider")) database.exec("ALTER TABLE trailer_candidate_versions ADD COLUMN trailer_transcription_provider TEXT");
+  if (!names.has("trailer_transcription_model_id")) database.exec("ALTER TABLE trailer_candidate_versions ADD COLUMN trailer_transcription_model_id TEXT");
+  if (!names.has("trailer_transcription_contract_version")) database.exec("ALTER TABLE trailer_candidate_versions ADD COLUMN trailer_transcription_contract_version TEXT");
   if (!names.has("trailer_transcript_error_category")) database.exec("ALTER TABLE trailer_candidate_versions ADD COLUMN trailer_transcript_error_category TEXT");
   const fingerprintIndex = database.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_trailer_candidate_episode_fingerprint_current'").get() as { sql?: string } | undefined;
   if (fingerprintIndex?.sql?.toUpperCase().includes("CREATE UNIQUE INDEX")) {

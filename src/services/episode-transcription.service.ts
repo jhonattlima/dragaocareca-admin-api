@@ -43,6 +43,8 @@ export type TrailerTranscriptionSegment = {
   text: string;
 };
 
+export const GROQ_TRAILER_TRANSCRIPT_CONTRACT = "groq-verbose-json-segments/trailer-ms-v1" as const;
+
 const execFileAsync = promisify(execFile);
 const tempRoot = path.resolve(os.tmpdir(), "dragaocareca-episode-transcription");
 const cloudChunkDurationSeconds = 300;
@@ -600,24 +602,36 @@ export const transcribeTrailerAudioSnapshot = async (
   audioPath: string,
   onProgress?: (progress: number) => void,
   requestedProvider: TranscriptionProvider = getConfiguredTranscriptionProvider(),
-): Promise<{ text: string; provider: TranscriptionProvider; segments: TrailerTranscriptionSegment[] }> => {
+): Promise<{ text: string; provider: TranscriptionProvider; modelId: string; contractVersion: string; segments: TrailerTranscriptionSegment[] }> => {
   const configurationError = getTranscriptionConfigurationError(requestedProvider);
   if (configurationError) throw new Error(configurationError);
   if (requestedProvider === "groq") {
     const text = await serializeSpeech(() => transcribeAudioWithCloudProvider(audioPath, "groq", onProgress, undefined, true, true));
-    return { text, provider: "groq", segments: await buildTrailerTranscriptionSegments(text, audioPath) };
+    return {
+      text,
+      provider: "groq",
+      modelId: config.transcription.groqModel,
+      contractVersion: GROQ_TRAILER_TRANSCRIPT_CONTRACT,
+      segments: await buildTrailerTranscriptionSegments(text, audioPath),
+    };
   }
   let provider: TranscriptionProvider = requestedProvider;
   const text = await transcribeAudio(audioPath, onProgress, requestedProvider, (activeProvider) => {
     provider = activeProvider;
   });
-  return { text, provider, segments: await buildTrailerTranscriptionSegments(text, audioPath) };
+  return {
+    text,
+    provider,
+    modelId: config.transcription.geminiModel,
+    contractVersion: "gemini-timestamped-text/trailer-ms-v1",
+    segments: await buildTrailerTranscriptionSegments(text, audioPath),
+  };
 };
 
 /**
  * Convert the timestamped verbose provider response already persisted in the
  * transcript into renderer cues. This intentionally does not re-run speech
- * recognition or call the legacy WhisperX aligner.
+ * recognition or invoke the retired local alignment service.
  */
 export const normalizeTrailerTranscriptionSegments = (
   transcript: string,

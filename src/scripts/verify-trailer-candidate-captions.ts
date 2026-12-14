@@ -5,16 +5,19 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { spawnSync } from "node:child_process";
-import type { TrailerCaptionCalibration, TrailerCaptionCapacityEvidence, TrailerCaptionAlignmentResult } from "../services/trailer-caption-alignment.service";
+import type { TrailerCaptionAlignmentResult } from "../services/trailer-caption-calibration.service";
+import {
+  TRAILER_CAPTION_CONTRACT_VERSION,
+  TRAILER_CAPTION_METRIC_VERSION,
+  type TrailerCaptionEvidenceBundle,
+} from "../services/trailer-caption-calibration.service";
+const GROQ_TRAILER_TRANSCRIPT_CONTRACT = "groq-verbose-json-segments/trailer-ms-v1";
 
 const hash = (value: Buffer | string): string => createHash("sha256").update(value).digest("hex");
 
 const run = async (): Promise<void> => {
   if (!process.argv.includes("--fake-only")) throw new Error("Caption candidate verification requires --fake-only");
   if (process.env.NODE_ENV !== "development") throw new Error("Caption candidate verification is development-only");
-  if (process.argv.includes("--scenario=model-unavailable") && process.env.TRAILER_CAPTION_MODEL_PATH) {
-    throw new Error("Model-unavailable scenario requires an unset local model path");
-  }
   const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), "dc-trailer-captions-"));
   const mediaRoot = path.join(root, "media");
   const dbPath = path.join(root, "captions.sqlite");
@@ -29,9 +32,10 @@ const run = async (): Promise<void> => {
       MEDIA_BACKUP_EPISODES_DIR: path.join(mediaRoot, "backups", "episodes"),
       TRAILER_CANDIDATES_ROOT: path.join(root, "private", "candidates"),
       TRAILER_CANDIDATE_RENDER_ENABLED: "true",
+      TRAILER_CAPTION_UNSAFE_TEST_MODE: "false",
+      TRAILER_CAPTION_RUNTIME_IMAGE_DIGEST: `sha256:${"c".repeat(64)}`,
       DISABLE_BACKGROUND_WORKERS: "true",
     });
-    delete process.env.TRAILER_CAPTION_MODEL_PATH;
     const legacyDbPath = path.join(root, "legacy-candidates.sqlite");
     const legacyDb = new DatabaseSync(legacyDbPath);
     legacyDb.exec(`CREATE TABLE trailer_candidate_versions (
@@ -44,10 +48,12 @@ const run = async (): Promise<void> => {
     VALUES ('legacy-candidate', NULL, '${"a".repeat(64)}', 1);`);
     const sqliteModule = await import("../database/sqlite.js") as unknown as {
       ensureTrailerCandidateCaptionColumns: (database: DatabaseSync) => void;
+      ensureTrailerCandidateTranscriptColumns: (database: DatabaseSync) => void;
     };
+    sqliteModule.ensureTrailerCandidateTranscriptColumns(legacyDb);
     sqliteModule.ensureTrailerCandidateCaptionColumns(legacyDb);
     const legacyColumns = new Set((legacyDb.prepare("PRAGMA table_info(trailer_candidate_versions)").all() as Array<{ name: string }>).map((column) => column.name));
-    for (const column of ["caption_mode", "caption_status", "caption_reason_code", "caption_audio_sha256", "caption_transcript_sha256", "caption_aligner_version", "caption_model_id", "caption_model_revision", "caption_model_sha256", "caption_profile_revision", "caption_output_sha256"]) {
+    for (const column of ["trailer_transcription_provider", "trailer_transcription_model_id", "trailer_transcription_contract_version", "caption_mode", "caption_status", "caption_reason_code", "caption_audio_sha256", "caption_transcript_sha256", "caption_aligner_version", "caption_model_id", "caption_model_revision", "caption_model_sha256", "caption_profile_revision", "caption_output_sha256"]) {
       assert.equal(legacyColumns.has(column), true, `legacy migration adds ${column}`);
     }
     const migratedLegacy = legacyDb.prepare("SELECT * FROM trailer_candidate_versions WHERE candidate_id = 'legacy-candidate'").get() as Record<string, unknown>;
@@ -60,7 +66,7 @@ const run = async (): Promise<void> => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async () => { throw new Error("Outbound network is forbidden in fake-only verification"); }) as typeof fetch;
     try {
-      const [{ connectDb }, { episodeRepository }, { episodeSchema }, mediaLayout, candidateService, candidates, worker, alignment] = await Promise.all([
+      const [{ connectDb }, { episodeRepository }, { episodeSchema }, mediaLayout, candidateService, candidates, worker] = await Promise.all([
         import("../database/connect.js"),
         import("../database/repositories/episode.repository.js"),
         import("../schemas/episode.js"),
@@ -68,7 +74,6 @@ const run = async (): Promise<void> => {
         import("../services/trailer-candidate.service.js"),
         import("../database/repositories/trailer-candidate.repository.js"),
         import("../workers/trailer-candidate.worker.js"),
-        import("../services/trailer-caption-alignment.service.js"),
       ]);
       await connectDb();
       const createFixture = async (episodeId: number, text: string, captionMode: "automatic" | "disabled" = "automatic") => {
@@ -85,22 +90,31 @@ const run = async (): Promise<void> => {
         await fs.promises.writeFile(audioPath, `synthetic-audio-${episodeId}`);
         const fingerprint = await candidateService.getCurrentTrailerCandidateSourceFingerprint(episodeId);
         const created = await candidateService.createTrailerCandidateWithTranscript(episodeId, "fake@example.invalid", fingerprint!, text, captionMode);
+        candidates.trailerCandidateRepository.updateTrailerTranscript(created.candidateId, {
+          status: "done", provider: "groq", modelId: "whisper-large-v3-turbo",
+          contractVersion: GROQ_TRAILER_TRANSCRIPT_CONTRACT,
+        });
         return candidates.trailerCandidateRepository.findById(created.candidateId)!;
       };
-      const calibration: TrailerCaptionCalibration = {
-        metricVersion: alignment.TRAILER_CAPTION_METRIC_VERSION,
-        calibrationId: "synthetic-test-only", referenceSetId: "synthetic-test-only", referenceSetSha256: "a".repeat(64),
-        sampleCount: 1, humanReviewed: true, alignerVersion: alignment.TRAILER_CAPTION_ALIGNER_VERSION,
-        modelId: alignment.TRAILER_CAPTION_MODEL_ID, modelRevision: alignment.TRAILER_CAPTION_MODEL_REVISION,
-        modelSha256: "b".repeat(64), werMax: 0, coverageMin: 1, onsetMaeMaxSeconds: 0.01, onsetP95MaxSeconds: 0.01,
-        offsetMaeMaxSeconds: 0.01, offsetP95MaxSeconds: 0.01, reviewer: "test-only", reviewedAt: "2026-01-01T00:00:00Z", approved: true,
+      const evidence: TrailerCaptionEvidenceBundle = {
+        schemaVersion: 1,
+        calibration: {
+          schemaVersion: 1, metricVersion: TRAILER_CAPTION_METRIC_VERSION,
+          calibrationId: "synthetic-test-only", provider: "groq", modelId: "whisper-large-v3-turbo",
+          contractVersion: TRAILER_CAPTION_CONTRACT_VERSION,
+          referenceSetId: "synthetic-test-only", referenceSetSha256: "a".repeat(64), sampleCount: 1,
+          humanReviewed: true, reviewer: "synthetic-fixture-only", reviewedAt: "2026-01-01T00:00:00Z",
+          observed: { wer: 0, coverage: 1, onsetMaeSeconds: 0, onsetP95Seconds: 0, offsetMaeSeconds: 0, offsetP95Seconds: 0 },
+          thresholds: { werMax: 0, coverageMin: 1, onsetMaeMaxSeconds: 0.01, onsetP95MaxSeconds: 0.01,
+            offsetMaeMaxSeconds: 0.01, offsetP95MaxSeconds: 0.01 }, approved: true,
+        },
+        capacity: {
+          provider: "groq", modelId: "whisper-large-v3-turbo", contractVersion: TRAILER_CAPTION_CONTRACT_VERSION,
+          runtimeImageDigest: `sha256:${"c".repeat(64)}`, measuredAt: "2026-01-01T00:00:00Z",
+          maxPeakMemoryBytes: 1, maxDurationSeconds: 30, maxInputBytes: 1_000_000, maxConcurrentJobs: 1, approved: true,
+        },
       };
-      const capacity: TrailerCaptionCapacityEvidence = {
-        imageDigest: `sha256:${"c".repeat(64)}`, measuredAt: "2026-01-01T00:00:00Z",
-        modelRevision: alignment.TRAILER_CAPTION_MODEL_REVISION, maxPeakMemoryBytes: 1, maxDurationSeconds: 30,
-        maxInputBytes: 1_000_000, approved: true,
-      };
-      const transcript = "Olá, mundo.";
+      const transcript = "0:00.200 Olá\n0:01.100 mundo";
       const referenceWords = [
         { startSeconds: 0.2, endSeconds: 1, text: "Olá" },
         { startSeconds: 1.1, endSeconds: 1.8, text: "mundo" },
@@ -110,9 +124,8 @@ const run = async (): Promise<void> => {
         const candidateTranscriptPath = await candidateService.trailerCandidateExistingFilePath(candidate.trailerTranscriptRelativePath!);
         return {
           status: "aligned", reason: "aligned", audioSha256: hash(await fs.promises.readFile(candidateAudioPath)),
-          transcriptSha256: hash(await fs.promises.readFile(candidateTranscriptPath)), modelSha256: calibration.modelSha256,
-          alignerVersion: alignment.TRAILER_CAPTION_ALIGNER_VERSION, modelId: alignment.TRAILER_CAPTION_MODEL_ID,
-          modelRevision: alignment.TRAILER_CAPTION_MODEL_REVISION, profileId: candidate.profileId,
+          transcriptSha256: hash(await fs.promises.readFile(candidateTranscriptPath)), provider: "groq",
+          modelId: "whisper-large-v3-turbo", contractVersion: GROQ_TRAILER_TRANSCRIPT_CONTRACT, profileId: candidate.profileId,
           profileRevision: candidate.profileRevision, words,
         };
       };
@@ -148,8 +161,7 @@ const run = async (): Promise<void> => {
       };
       const alignCaptions = async (_input: { candidate: typeof first; audioPath: string }): Promise<TrailerCaptionAlignmentResult> => ({
         status: "aligned", reason: "aligned", audioSha256: firstAudioHash, transcriptSha256: transcriptHash,
-        modelSha256: calibration.modelSha256, alignerVersion: alignment.TRAILER_CAPTION_ALIGNER_VERSION,
-        modelId: alignment.TRAILER_CAPTION_MODEL_ID, modelRevision: alignment.TRAILER_CAPTION_MODEL_REVISION,
+        provider: "groq", modelId: "whisper-large-v3-turbo", contractVersion: GROQ_TRAILER_TRANSCRIPT_CONTRACT,
         profileId: first.profileId, profileRevision: first.profileRevision,
         words: referenceWords,
       });
@@ -157,21 +169,30 @@ const run = async (): Promise<void> => {
         availableBytes: async () => 2 ** 40,
         processRunner: fakeRunner,
         alignCaptions,
-        captionCalibration: calibration,
-        captionCapacity: capacity,
-        captionReferenceWords: referenceWords,
+        captionEvidence: evidence,
       });
       const ready = candidates.trailerCandidateRepository.findById(first.candidateId)!;
       assert.equal(ready.status, "ready");
       assert.equal((ready as unknown as Record<string, unknown>).captionStatus, "included");
       assert.equal((ready as unknown as Record<string, unknown>).captionAudioSha256, firstAudioHash);
       assert.equal((ready as unknown as Record<string, unknown>).captionTranscriptSha256, transcriptHash);
-      assert.equal((ready as unknown as Record<string, unknown>).captionModelRevision, alignment.TRAILER_CAPTION_MODEL_REVISION);
+      assert.equal(ready.captionModelId, "whisper-large-v3-turbo");
       assert.equal((ready as unknown as Record<string, unknown>).captionProfileRevision, first.profileRevision);
       assert.equal(typeof (ready as unknown as Record<string, unknown>).captionOutputSha256, "string");
       const readyPath = await candidateService.trailerCandidateExistingFilePath(ready.outputRelativePath!);
       assert.equal(await fs.promises.readFile(readyPath, "utf8"), "FAKE-CAPTIONED-MP4");
       assert.equal(renderedCaption, true, "eligible exact-text cues produce a separate captioned output before ready promotion");
+
+      const editedCandidateResult = await candidateService.createTrailerCandidateWithTranscript(
+        first.episodeId,
+        "fake@example.invalid",
+        first.sourceFingerprint,
+        "0:00.250 Olá corrigido\n0:01.200 mundo",
+      );
+      const editedCandidate = candidates.trailerCandidateRepository.findById(editedCandidateResult.candidateId)!;
+      assert.equal(editedCandidate.trailerTranscriptionProvider, "groq", "manual text edits inherit trusted source provenance from the current Groq transcript");
+      assert.equal(editedCandidate.trailerTranscriptionModelId, "whisper-large-v3-turbo");
+      assert.equal(editedCandidate.trailerTranscriptionContractVersion, GROQ_TRAILER_TRANSCRIPT_CONTRACT);
 
       const second = await createFixture(992052, transcript);
       const secondTranscriptPath = await candidateService.trailerCandidateExistingFilePath(second.trailerTranscriptRelativePath!);
@@ -179,17 +200,14 @@ const run = async (): Promise<void> => {
       await worker.processTrailerCandidate(second, {
         availableBytes: async () => 2 ** 40,
         processRunner: fakeRunner,
-        captionCalibration: calibration,
-        captionCapacity: capacity,
+        captionEvidence: evidence,
         alignCaptions: async () => ({
           status: "aligned", reason: "aligned", audioSha256: hash(await fs.promises.readFile(secondAudioPath)),
           transcriptSha256: hash(await fs.promises.readFile(secondTranscriptPath)).replace(/^./u, "0"),
-          modelSha256: calibration.modelSha256, alignerVersion: alignment.TRAILER_CAPTION_ALIGNER_VERSION,
-          modelId: alignment.TRAILER_CAPTION_MODEL_ID, modelRevision: alignment.TRAILER_CAPTION_MODEL_REVISION,
+          provider: "groq", modelId: "whisper-large-v3-turbo", contractVersion: GROQ_TRAILER_TRANSCRIPT_CONTRACT,
           profileId: second.profileId, profileRevision: second.profileRevision,
           words: referenceWords,
         }),
-        captionReferenceWords: referenceWords,
       });
       const staleReady = candidates.trailerCandidateRepository.findById(second.candidateId)!;
       const stalePath = await candidateService.trailerCandidateExistingFilePath(staleReady.outputRelativePath!);
@@ -216,14 +234,11 @@ const run = async (): Promise<void> => {
       await worker.processTrailerCandidate(noCalibration, {
         availableBytes: async () => 2 ** 40,
         processRunner: noCalibrationRunner,
-        captionCalibration: null,
-        captionCapacity: capacity,
-        captionReferenceWords: referenceWords,
+        captionEvidence: null,
         alignCaptions: async () => ({
           status: "aligned", reason: "aligned", audioSha256: hash(await fs.promises.readFile(noCalibrationAudio)),
-          transcriptSha256: hash(await fs.promises.readFile(noCalibrationTranscript)), modelSha256: calibration.modelSha256,
-          alignerVersion: alignment.TRAILER_CAPTION_ALIGNER_VERSION, modelId: alignment.TRAILER_CAPTION_MODEL_ID,
-          modelRevision: alignment.TRAILER_CAPTION_MODEL_REVISION, profileId: noCalibration.profileId,
+          transcriptSha256: hash(await fs.promises.readFile(noCalibrationTranscript)), provider: "groq",
+          modelId: "whisper-large-v3-turbo", contractVersion: GROQ_TRAILER_TRANSCRIPT_CONTRACT, profileId: noCalibration.profileId,
           profileRevision: noCalibration.profileRevision, words: referenceWords,
         }),
       });
@@ -239,9 +254,7 @@ const run = async (): Promise<void> => {
         availableBytes: async () => 2 ** 40,
         processRunner: fakeRunner,
         alignCaptions,
-        captionCalibration: calibration,
-        captionCapacity: capacity,
-        captionReferenceWords: referenceWords,
+        captionEvidence: evidence,
       });
       const disabledReady = candidates.trailerCandidateRepository.findById(disabled.candidateId)!;
       assert.equal(disabledReady.status, "ready");
@@ -254,9 +267,8 @@ const run = async (): Promise<void> => {
       await worker.processTrailerCandidate(noCapacity, {
         availableBytes: async () => 2 ** 40,
         processRunner: fakeRunner,
-        captionCalibration: calibration,
-        captionCapacity: null,
-        alignCaptions: async () => { throw new Error("capacity gate must run before model alignment"); },
+        captionEvidence: { ...evidence, capacity: { ...evidence.capacity, maxDurationSeconds: 1 } },
+        alignCaptions: async () => alignmentFor(noCapacity),
       });
       const noCapacityReady = candidates.trailerCandidateRepository.findById(noCapacity.candidateId)!;
       assert.equal(noCapacityReady.status, "ready");
@@ -272,8 +284,7 @@ const run = async (): Promise<void> => {
         availableBytes: async () => 2 ** 40,
         processRunner: fakeRunner,
         alignCaptions: async () => alignmentFor(poorTiming, invalidWords),
-        captionCalibration: calibration,
-        captionCapacity: capacity,
+        captionEvidence: evidence,
       });
       const poorTimingReady = candidates.trailerCandidateRepository.findById(poorTiming.candidateId)!;
       assert.equal(poorTimingReady.status, "ready");
@@ -283,14 +294,13 @@ const run = async (): Promise<void> => {
       await worker.processTrailerCandidate(missingModel, {
         availableBytes: async () => 2 ** 40,
         processRunner: fakeRunner,
-        alignCaptions: async () => ({ status: "unavailable", reason: "model_unavailable" }),
-        captionCalibration: calibration,
-        captionCapacity: capacity,
+        alignCaptions: async () => ({ status: "unavailable", reason: "alignment_failed" }),
+        captionEvidence: evidence,
       });
       const missingModelReady = candidates.trailerCandidateRepository.findById(missingModel.candidateId)!;
       assert.equal(missingModelReady.status, "ready");
       assert.equal(missingModelReady.captionStatus, "waveform_only");
-      assert.equal(missingModelReady.captionReasonCode, "model_unavailable");
+      assert.equal(missingModelReady.captionReasonCode, "alignment_failed");
 
       const renderFailure = await createFixture(992059, transcript);
       let captionRenderFailed = false;
@@ -305,9 +315,7 @@ const run = async (): Promise<void> => {
         availableBytes: async () => 2 ** 40,
         processRunner: failingCaptionRunner,
         alignCaptions: async () => alignmentFor(renderFailure),
-        captionCalibration: calibration,
-        captionCapacity: capacity,
-        captionReferenceWords: referenceWords,
+        captionEvidence: evidence,
       });
       const renderFailureReady = candidates.trailerCandidateRepository.findById(renderFailure.candidateId)!;
       const renderFailurePath = await candidateService.trailerCandidateExistingFilePath(renderFailureReady.outputRelativePath!);
@@ -348,8 +356,6 @@ const run = async (): Promise<void> => {
       assert.equal(persisted.caption_output_sha256, ready.outputSha256);
       reopened.close();
 
-      const unavailable = await alignment.alignTrailerTranscript({ candidate: first });
-      assert.deepEqual(unavailable, { status: "unavailable", reason: "model_unavailable" });
       assert.equal(await fs.promises.access(dbPath).then(() => true), true);
       const database = await import("../database/sqlite.js");
       database.getDb().close();
