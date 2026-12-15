@@ -7,3 +7,5 @@ Os demais candidatos do episódio são marcados como `superseded` e entram na fi
 As linhas do candidato, decisões, tentativas, hashes e journals são preservadas para auditoria. Journals de promoção não concluídos continuam protegidos. No startup, a API reconcilia o journal confirmado mais recente por episódio; registros confirmados anteriores são históricos e não devem exigir que o arquivo antigo continue existindo.
 
 Aplicado aos fluxos de Save de episódio novo (POST) e edição (PUT). Não há limpeza retroativa de dados de produção nesta feature.
+
+Implementation review: [Admin API PR #26](https://github.com/jhonattlima/dragaocareca-admin-api/pull/26); ecosystem tracking: [PR #32](https://github.com/jhonattlima/dragaocareca-ecosystem/pull/32).
