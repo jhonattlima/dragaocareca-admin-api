@@ -1,6 +1,6 @@
 # Feat-03 — Groq timed-caption recertification (interim evidence)
 
-**Status: DRAFT — human reference review and representative capacity measurements are still required.** This document does not approve timed captions or production settings.
+**Status: INTERIM — the current 45 s and 84.92 s samples have owner approval.** Broader reference-corpus coverage, representative capacity evidence, and retention policy remain open. This does not authorize changing production settings.
 
 ## Production state
 
@@ -19,7 +19,7 @@
 - Load an owner-reviewed evidence bundle from a private file configured by `TRAILER_CAPTION_EVIDENCE_PATH`. The runtime also requires `TRAILER_CAPTION_RUNTIME_IMAGE_DIGEST` to exactly match the capacity record. Missing, malformed, legacy, mismatched, or unapproved evidence fails closed to waveform-only output.
 - The evidence bundle must include Groq provider/model/contract, reference-set ID and SHA-256, sample count, reviewer/date, observed corpus WER/coverage/timing error, acceptance thresholds, exact runtime image digest, peak memory, maximum duration/input size, and tested concurrency. The parser requires the observed corpus metrics to satisfy the recorded thresholds. No real thresholds or values have been invented on this branch.
 - Per-candidate gating additionally checks transcript-vs-cue token coverage/word error, cue ordering, overlap, duration bounds, source size, provider/model/contract provenance, and exact runtime image digest. Human timing measurements are corpus-level because no human ground-truth exists for every future trailer.
-- No evidence artifact is accepted yet. The unsafe override remains available for the existing production behavior; turning it off without an installed, matching evidence bundle keeps output on waveform-only fallback.
+- No machine-validated calibration evidence bundle is accepted yet. The unsafe override remains available for the existing production behavior; turning it off without an installed, matching evidence bundle keeps output on waveform-only fallback.
 
 ## VPS sample observations
 
@@ -61,12 +61,11 @@ The fake-only candidate test confirms the accepted synthetic evidence path, fall
 
 ## Remaining gates
 
-- Owner review of the actual preview: phrase text, timing against audio, line breaks, waveform separation, and legibility.
-- Build a representative human-reviewed reference set with short, typical, and longer trailer samples.
+- Expand the reference set if short, typical, and longer samples are required; current owner-reviewed coverage is 45 s and 84.92 s.
 - Extend capacity evidence beyond 51.8 seconds only if longer trailers are expected, and decide whether deployment ever runs more than one API replica; current measurements cover one worker at concurrency one.
-- Obtain owner review of Groq transcript/timing and real caption previews; synthetic capacity captions are not a substitute.
-- Produce and install the evidence file and matching runtime image digest only after the reference review passes.
-- Do not disable the unsafe override or set candidate retention until those gates pass and retention safeguards/duration are separately decided.
+- Human review of current DC357/DC336 real-audio previews is complete; synthetic capacity captions remain separate from human-reviewed transcript references.
+- Produce and install the evidence file and matching runtime image digest only after reference coverage and representative capacity evidence are sufficient.
+- Do not disable the unsafe override or set candidate retention until representative coverage and capacity gates pass and retention safeguards/duration are separately decided.
 
 No deploy was performed. The VPS remained healthy, and no production media or data was modified.
 
@@ -80,6 +79,6 @@ The earlier Feat-17 samples were generated from an image that became stale after
 | DC357 | 373 | `9d4c35c81bf265b80786c62837ae571ec852119aa0389c0d57cafe74891cce80` | `6ba1b9212701c1f6fe6e320779cc04789c4ac3ee207c569b22c2f16dc5414226` | 7,553,598 | 45.00 s | H.264 Main/AAC-LC, 1280×1280, 25 fps, yuv420p, SAR 1:1; full decode passed | 20 static + 20 karaoke / 0 static overlaps |
 | DC336 | 336 | `2df473e3e575f298a5f4661f54b447fc5ed39eaf65f55c50505cc6281f4eaa8e` | `906d6c63e2b13ee3b4795459148cee7bafe875784401ee568b3e0af8eff2105f` | 16,780,452 | 84.92 s | H.264 Main/AAC-LC, 1280×1280, 25 fps, yuv420p, SAR 1:1; full decode passed | 33 static + 33 karaoke / 0 static overlaps |
 
-The DC357 render is byte-identical to the complete preview the owner approved for Feat-18 and is accepted. DC336 is the only remaining human review item. Its source cover contains embedded text in the subtitle zone; confirm wording against speech, timing, and whether the overlap with artwork text is acceptable. The direct Windows file path is `E:\\Jhonatt\\Downloads\\Feat-17-Caption-Review-2026-12-15-current-image\\DC336\\captioned.mp4`. Transcripts and JSON evidence are alongside the MP4.
+The DC357 render is byte-identical to the complete preview the owner approved for Feat-18. The owner also reviewed and approved DC336 wording, speech timing, and the interaction with lettering embedded in its cover. These are two accepted samples, not a comprehensive reference corpus. The DC336 review file is `E:\\Jhonatt\\Downloads\\Feat-17-Caption-Review-2026-12-15-current-image\\DC336\\captioned.mp4`; transcripts and JSON evidence are alongside it.
 
-Both isolated serial renders completed without OOM, with cgroup memory peaking at the configured 768 MiB limit. The renders demonstrate success at one job under that cap, but no memory headroom, concurrent throughput, or blue/green capacity. They do not justify disabling `TRAILER_CAPTION_UNSAFE_TEST_MODE` or setting retention. Those production settings remain unchanged pending human review and capacity/retention decisions.
+Both isolated serial renders completed without OOM, with cgroup memory peaking at the configured 768 MiB limit. The renders demonstrate success at one job under that cap, but no memory headroom, concurrent throughput, or blue/green capacity. They do not justify disabling `TRAILER_CAPTION_UNSAFE_TEST_MODE` or setting retention. Those production settings remain unchanged pending representative capacity evidence and a retention decision.

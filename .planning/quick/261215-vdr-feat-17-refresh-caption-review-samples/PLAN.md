@@ -1,7 +1,7 @@
 ---
 feature: Feat-17-refresh-groq-caption-review-samples
 date: 2026-12-15
-status: awaiting-owner-review
+status: complete
 ---
 
 # Feat-17 — Refresh Groq caption review samples
