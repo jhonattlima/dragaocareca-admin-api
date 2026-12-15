@@ -69,3 +69,17 @@ The fake-only candidate test confirms the accepted synthetic evidence path, fall
 - Do not disable the unsafe override or set candidate retention until those gates pass and retention safeguards/duration are separately decided.
 
 No deploy was performed. The VPS remained healthy, and no production media or data was modified.
+
+
+## Refreshed real-audio review samples — Feat-17 (2026-12-15; current production image)
+
+The earlier Feat-17 samples were generated from an image that became stale after Feat-18. They are superseded by the samples below, rendered from exact production image `ghcr.io/jhonattlima/dragaocareca-admin-api@sha256:763d00b95cfa1cce856a81e4a13fc2f32fdfcc5034b9b718f3fecf261c452d43`. Transcription used Groq `whisper-large-v3-turbo` with `groq-verbose-json-word-timestamps/trailer-ms-v2`. Source media was read-only and rendering was local, isolated, and network-disabled. No production state changed.
+
+| Artwork/sample | API episode | Source audio SHA-256 | Output SHA-256 | Bytes | Duration | Validation | Events / overlap |
+|---|---:|---|---|---:|---:|---|---|
+| DC357 | 373 | `9d4c35c81bf265b80786c62837ae571ec852119aa0389c0d57cafe74891cce80` | `6ba1b9212701c1f6fe6e320779cc04789c4ac3ee207c569b22c2f16dc5414226` | 7,553,598 | 45.00 s | H.264 Main/AAC-LC, 1280×1280, 25 fps, yuv420p, SAR 1:1; full decode passed | 20 static + 20 karaoke / 0 static overlaps |
+| DC336 | 336 | `2df473e3e575f298a5f4661f54b447fc5ed39eaf65f55c50505cc6281f4eaa8e` | `906d6c63e2b13ee3b4795459148cee7bafe875784401ee568b3e0af8eff2105f` | 16,780,452 | 84.92 s | H.264 Main/AAC-LC, 1280×1280, 25 fps, yuv420p, SAR 1:1; full decode passed | 33 static + 33 karaoke / 0 static overlaps |
+
+The DC357 render is byte-identical to the complete preview the owner approved for Feat-18 and is accepted. DC336 is the only remaining human review item. Its source cover contains embedded text in the subtitle zone; confirm wording against speech, timing, and whether the overlap with artwork text is acceptable. The direct Windows file path is `E:\\Jhonatt\\Downloads\\Feat-17-Caption-Review-2026-12-15-current-image\\DC336\\captioned.mp4`. Transcripts and JSON evidence are alongside the MP4.
+
+Both isolated serial renders completed without OOM, with cgroup memory peaking at the configured 768 MiB limit. The renders demonstrate success at one job under that cap, but no memory headroom, concurrent throughput, or blue/green capacity. They do not justify disabling `TRAILER_CAPTION_UNSAFE_TEST_MODE` or setting retention. Those production settings remain unchanged pending human review and capacity/retention decisions.
