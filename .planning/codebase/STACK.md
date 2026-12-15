@@ -75,7 +75,7 @@
 - Long-running Node.js host or VPS
 - Writable SQLite and media storage paths
 - Env-var based secret/config injection for Google auth, JWT, Telegram, Spotify, YouTube, Gemini, feed metadata, transcription, and summary generation
-- Episode transcription tries Gemini first and falls back to Groq. WhisperX is retained only for trailer-caption alignment, while summary/hashtag jobs remain sequential for the 4 GB VPS target.
+- Episode and trailer transcription use the configured Gemini/Groq worker path; no local Whisper/WhisperX alignment runtime is required. Timed captions use Groq cue timestamps with provenance/structure checks and fall back to waveform-only when the reviewed evidence bundle is absent or mismatched. Summary/hashtag jobs remain sequential for the 4 GB VPS target.
 
 ---
 

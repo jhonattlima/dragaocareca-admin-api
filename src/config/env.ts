@@ -166,8 +166,8 @@ export const config = {
     timeZone: process.env.EPISODE_AUDIO_TIME_ZONE ?? "America/Sao_Paulo",
   },
   trailerCandidateRenderEnabled: (process.env.TRAILER_CANDIDATE_RENDER_ENABLED ?? "false").toLowerCase() === "true",
-  // Temporary operator opt-in for live visual validation only. This bypasses
-  // the Portuguese quality/capacity gates and must never be treated as approval.
+  // Temporary compatibility switch during Feat-27 rollout only. Disable it
+  // after the owner-reviewed v2 evidence file and exact image digest are installed.
   trailerCaptionUnsafeTestMode: (process.env.TRAILER_CAPTION_UNSAFE_TEST_MODE ?? "false").toLowerCase() === "true",
   // Owner-reviewed Groq evidence is optional and fail-closed until configured.
   trailerCaptionEvidencePath: process.env.TRAILER_CAPTION_EVIDENCE_PATH ?? "",

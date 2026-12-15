@@ -7,8 +7,9 @@ import { DatabaseSync } from "node:sqlite";
 import { spawnSync } from "node:child_process";
 import type { TrailerCaptionAlignmentResult } from "../services/trailer-caption-calibration.service";
 import {
+  computeTrailerCaptionReviewSetSha256,
   TRAILER_CAPTION_CONTRACT_VERSION,
-  TRAILER_CAPTION_METRIC_VERSION,
+  TRAILER_CAPTION_REVIEW_VERSION,
   type TrailerCaptionEvidenceBundle,
 } from "../services/trailer-caption-calibration.service";
 const GROQ_TRAILER_TRANSCRIPT_CONTRACT = "groq-verbose-json-word-timestamps/trailer-ms-v2";
@@ -105,22 +106,31 @@ const run = async (): Promise<void> => {
         }));
         return candidate;
       };
+      const reviewWithoutHash = {
+        reviewVersion: TRAILER_CAPTION_REVIEW_VERSION,
+        provider: "groq" as const,
+        modelId: "whisper-large-v3-turbo",
+        contractVersion: TRAILER_CAPTION_CONTRACT_VERSION,
+        reviewSetId: "synthetic-test-only",
+        sampleCount: 3,
+        samples: [
+          { sampleId: "short", sourceAudioSha256: "1".repeat(64), outputVideoSha256: "4".repeat(64), durationSeconds: 14.56, approved: true as const },
+          { sampleId: "medium", sourceAudioSha256: "2".repeat(64), outputVideoSha256: "5".repeat(64), durationSeconds: 45, approved: true as const },
+          { sampleId: "long", sourceAudioSha256: "3".repeat(64), outputVideoSha256: "6".repeat(64), durationSeconds: 84.924082, approved: true as const },
+        ],
+        scope: "visual_and_synchronization" as const,
+        reviewer: "synthetic-fixture-only",
+        reviewedAt: "2026-01-01T00:00:00Z",
+        approved: true as const,
+      };
       const evidence: TrailerCaptionEvidenceBundle = {
-        schemaVersion: 1,
-        calibration: {
-          schemaVersion: 1, metricVersion: TRAILER_CAPTION_METRIC_VERSION,
-          calibrationId: "synthetic-test-only", provider: "groq", modelId: "whisper-large-v3-turbo",
-          contractVersion: TRAILER_CAPTION_CONTRACT_VERSION,
-          referenceSetId: "synthetic-test-only", referenceSetSha256: "a".repeat(64), sampleCount: 1,
-          humanReviewed: true, reviewer: "synthetic-fixture-only", reviewedAt: "2026-01-01T00:00:00Z",
-          observed: { wer: 0, coverage: 1, onsetMaeSeconds: 0, onsetP95Seconds: 0, offsetMaeSeconds: 0, offsetP95Seconds: 0 },
-          thresholds: { werMax: 0, coverageMin: 1, onsetMaeMaxSeconds: 0.01, onsetP95MaxSeconds: 0.01,
-            offsetMaeMaxSeconds: 0.01, offsetP95MaxSeconds: 0.01 }, approved: true,
-        },
+        schemaVersion: 2,
+        review: { ...reviewWithoutHash, reviewSetSha256: computeTrailerCaptionReviewSetSha256(reviewWithoutHash) },
         capacity: {
           provider: "groq", modelId: "whisper-large-v3-turbo", contractVersion: TRAILER_CAPTION_CONTRACT_VERSION,
           runtimeImageDigest: `sha256:${"c".repeat(64)}`, measuredAt: "2026-01-01T00:00:00Z",
-          maxPeakMemoryBytes: 1, maxDurationSeconds: 30, maxInputBytes: 1_000_000, maxConcurrentJobs: 1, approved: true,
+          maxPeakMemoryBytes: 405_782_528, memoryLimitBytes: 805_306_368, swapPeakBytes: 0, oomEvents: 0,
+          maxDurationSeconds: 84.924082, maxConcurrentJobs: 1, outputValidated: true, approved: true,
         },
       };
       const transcript = "0:00.200 Olá\n0:01.100 mundo";
@@ -276,10 +286,22 @@ const run = async (): Promise<void> => {
       assert.equal(captionRenderCalls, 1, "explicit opt-out skips caption rendering even when test-only gates pass");
 
       const noCapacity = await createFixture(992056, transcript);
+      const limitedReviewWithoutHash = {
+        ...evidence.review,
+        samples: evidence.review.samples.map((sample) => ({ ...sample, durationSeconds: 1 })),
+      };
+      const limitedEvidence: TrailerCaptionEvidenceBundle = {
+        ...evidence,
+        review: {
+          ...limitedReviewWithoutHash,
+          reviewSetSha256: computeTrailerCaptionReviewSetSha256(limitedReviewWithoutHash),
+        },
+        capacity: { ...evidence.capacity, maxDurationSeconds: 2 },
+      };
       await worker.processTrailerCandidate(noCapacity, {
         availableBytes: async () => 2 ** 40,
         processRunner: fakeRunner,
-        captionEvidence: { ...evidence, capacity: { ...evidence.capacity, maxDurationSeconds: 1 } },
+        captionEvidence: limitedEvidence,
         alignCaptions: async () => alignmentFor(noCapacity),
       });
       const noCapacityReady = candidates.trailerCandidateRepository.findById(noCapacity.candidateId)!;
