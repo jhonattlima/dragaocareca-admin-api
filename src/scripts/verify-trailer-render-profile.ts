@@ -18,22 +18,32 @@ const parseAssTimeCentiseconds = (value: string): number => {
   return Number(match[1]) * 360_000 + Number(match[2]) * 6_000 + Number(match[3]) * 100 + Number(match[4]);
 };
 
-const readDialogueIntervals = (ass: string): Array<{ start: number; end: number; line: string }> => ass
+const readDialogueIntervals = (ass: string): Array<{ layer: number; start: number; end: number; line: string }> => ass
   .split(/\r?\n/u)
   .filter((line) => line.startsWith("Dialogue:"))
   .map((line) => {
-    const match = /^Dialogue: \d+,([^,]+),([^,]+),/u.exec(line);
+    const match = /^Dialogue: (\d+),([^,]+),([^,]+),/u.exec(line);
     assert.ok(match, `expected Dialogue start/end timestamps, received ${line}`);
-    return { start: parseAssTimeCentiseconds(match[1]), end: parseAssTimeCentiseconds(match[2]), line };
+    return { layer: Number(match[1]), start: parseAssTimeCentiseconds(match[2]), end: parseAssTimeCentiseconds(match[3]), line };
   });
 
 const assertDialogueIntervalsDoNotOverlap = (ass: string, minimumGapCentiseconds: number): void => {
-  const intervals = readDialogueIntervals(ass);
-  for (let index = 1; index < intervals.length; index += 1) {
-    assert.ok(
-      intervals[index - 1].end + minimumGapCentiseconds <= intervals[index].start,
-      `caption events overlap or have too little gap: ${intervals[index - 1].line} | ${intervals[index].line}`,
-    );
+  const layers = new Set(readDialogueIntervals(ass).map((interval) => interval.layer));
+  for (const layer of layers) {
+    const intervals = readDialogueIntervals(ass).filter((interval) => interval.layer === layer);
+    const visibleIntervals = intervals.map((interval) => {
+      const leadMatch = /\\t\((\d+),/u.exec(interval.line);
+      const visibleStart = interval.layer === 1 && leadMatch
+        ? interval.start + Math.round(Number(leadMatch[1]) / 10)
+        : interval.start;
+      return { ...interval, visibleStart };
+    });
+    for (let index = 1; index < visibleIntervals.length; index += 1) {
+      assert.ok(
+        visibleIntervals[index - 1].end + minimumGapCentiseconds <= visibleIntervals[index].visibleStart,
+        `visible caption events overlap or have too little gap on layer ${layer}: ${visibleIntervals[index - 1].line} | ${visibleIntervals[index].line}`,
+      );
+    }
   }
 };
 
@@ -84,9 +94,8 @@ const run = (): void => {
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.width, 1280);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.height, 1280);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.fontSize, 75);
-  assert.equal(TRAILER_RENDER_VISUAL_PROFILE.revision, 4);
+  assert.equal(TRAILER_RENDER_VISUAL_PROFILE.revision, 5);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.primaryColor, "&H000000FF");
-  assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.secondaryColor, "&H00FFFFFF");
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.maxLines, 2);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.horizontalPadding, 35);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.anchorY, 1143);
@@ -111,21 +120,24 @@ const run = (): void => {
   ] }]);
   assert.ok(ass.includes("PlayResY: 1280"));
   assert.ok(ass.includes("Style: Reels,Montserrat,75"));
-  assert.equal(ass.split(/\r?\n/u).filter((line) => line.startsWith("Dialogue:")).length, 2, "long Groq phrases split into consecutive fixed-size cards");
+  assert.equal(ass.split(/\r?\n/u).filter((line) => line.startsWith("Dialogue: 0,")).length, 2, "long Groq phrases split into consecutive fixed-size base caption cards");
+  assert.equal(ass.split(/\r?\n/u).filter((line) => line.startsWith("Dialogue: 1,")).length, 2, "each fixed caption card has a separate karaoke fill layer");
   assert.ok(ass.includes("\\N"), "a long Groq phrase wraps within its fixed area");
   assert.equal(ass.includes("{\\fs55}") || ass.includes("{\\fs40}"), false, "all captions keep one font size");
   assert.ok(ass.includes("｛") && ass.includes("＼pos(1,1)"), "transcript text cannot inject ASS override tags");
   assert.ok(ass.includes("{\\an5\\pos(640,1143)}"), "one- and two-line caption cards share the same fixed center position");
 
   const wordTimedAss = buildTrailerAssCaptions([{ words: [{
-    startSeconds: 0, endSeconds: 3, text: "Eu falo rápido",
+    startSeconds: 1, endSeconds: 4, text: "Eu falo rápido",
     wordTimings: [
-      { startSeconds: 0, endSeconds: 0.2, text: "Eu" },
-      { startSeconds: 0.25, endSeconds: 0.6, text: "falo" },
-      { startSeconds: 0.62, endSeconds: 1.1, text: "rápido" },
+      { startSeconds: 1, endSeconds: 1.2, text: "Eu" },
+      { startSeconds: 1.25, endSeconds: 1.6, text: "falo" },
+      { startSeconds: 1.62, endSeconds: 2.1, text: "rápido" },
     ],
   }] }]);
   assert.ok(wordTimedAss.includes("{\\kf20}Eu {\\k5}{\\kf35}falo {\\k2}{\\kf48}rápido"), "karaoke fill follows individual Groq word onsets and durations");
+  assert.ok(wordTimedAss.includes("Dialogue: 1,0:00:00.85,0:00:02.10,Karaoke"), "red karaoke layer begins 150 ms before the static white caption and remains visible to the same end");
+  assert.ok(wordTimedAss.includes("\\t(150,151,\\alpha&H00&)"), "karaoke layer stays transparent until its early fill reaches the caption's display time");
   assert.equal(wordTimedAss.includes("{\\kf300}Eu falo rápido"), false, "karaoke does not stretch one fill across the full phrase");
 
   const overlappingPhraseAss = buildTrailerAssCaptions([{ words: [
@@ -149,7 +161,7 @@ const run = (): void => {
     },
   ] }]);
   assertDialogueIntervalsDoNotOverlap(overlappingPhraseAss, Math.ceil(100 / TRAILER_RENDER_VISUAL_PROFILE.frameRate));
-  assert.equal(readDialogueIntervals(overlappingPhraseAss).length, 2, "both neighboring phrase cards remain visible");
+  assert.equal(readDialogueIntervals(overlappingPhraseAss).filter((interval) => interval.layer === 0).length, 2, "both neighboring white caption cards remain visible");
 
   const longOverlappingPhraseAss = buildTrailerAssCaptions([{ words: [{
     startSeconds: 0,

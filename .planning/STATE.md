@@ -3,9 +3,9 @@ gsd_state_version: "1.0"
 milestone: v1.4
 status: Awaiting next milestone
 stopped_at: Completed 17-05-PLAN.md
-last_updated: "2026-12-15T01:08:41.600Z"
-last_activity: 2026-12-14
-last_activity_desc: "Feat-03 interim: preserve Groq trailer cue precision and fix phrase caption layout; certification awaits human and capacity evidence"
+last_updated: "2026-12-15T13:30:00.000Z"
+last_activity: 2026-12-15
+last_activity_desc: "Feat-18: separate static white captions and red karaoke fill; DC357 preview awaits owner timing review"
 state_head: c9d6aedd94d66af1aa21795ece8f5168ee96013e
 milestone_name: Trailer Video Publishing
 current_phase: 18
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-08-21)
 
 **Core value:** Serve the public frontend with stable backend-owned data contracts so page rendering no longer depends on legacy PHP responses or client-side reconstruction rules.
-**Current focus:** Feat-03 recertification of Groq-timed trailer captions. The branch now requests word-level Groq timestamps and drives karaoke fill word by word, retaining audio-bound timings between transcript edits. Human review and representative capacity evidence remain pending; production unsafe mode and retention configuration are unchanged.
+**Current focus:** Feat-18 shifts the red karaoke fill 150 ms early while keeping static white-caption intervals and placement unchanged. The complete DC357 preview passed the focused renderer verifier, metadata checks, and full decode. Owner review is pending; no production deployment or unsafe-mode/retention change occurred.
 
 ## Current Position
 
 Phase: Milestone v1.4 complete
 Plan: Feat-03 quick task — interim report in ecosystem planning
-Status: In progress on `Feat-03-recetificar-legendas-groq`; owner preview review and further Groq-specific calibration work remain
-Last activity: 2026-12-14 — karaoke fill now follows Groq word timestamps; local render verified from a VPS sample; no production deployment/configuration change
+Status: Feat-18 implementation ready for owner preview review on `Feat-18-shift-karaoke-fill-150ms`
+Last activity: 2026-12-15 — full DC357 preview rendered locally; no production deployment/configuration change
 
 ## Accumulated Context
 
