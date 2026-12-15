@@ -1,6 +1,6 @@
 # Feat-03 — Groq timed-caption recertification (interim evidence)
 
-**Status: INTERIM — the 45 s, 84.92 s, and 14.56 s samples have owner approval.** The exact current image completed a serial 84.92 s render under the VPS container limits, but reached the memory cap. Peak-load headroom and age-retention policy remain open. This does not authorize changing production settings.
+**Status: INTERIM — the 45 s, 84.92 s, and 14.56 s samples have owner approval.** The exact current image completed serial 84.92 s renders under the VPS container limits with both tmpfs and disk-backed output, but reached the memory cap in each. Disk-backed output did not explain or reduce cap saturation. Peak-load headroom and age-retention policy remain open. This does not authorize changing production settings.
 
 ## Production state
 
@@ -121,3 +121,11 @@ The Admin API blue-green workflow starts the candidate with background workers d
 One serial render was run locally from read-only DC336 inputs using the exact current image `ghcr.io/jhonattlima/dragaocareca-admin-api@sha256:763d00b95cfa1cce856a81e4a13fc2f32fdfcc5034b9b718f3fecf261c452d43`, with network disabled, output in container tmpfs, 1 CPU, 768 MiB memory, and 1,536 MiB total memory+swap (matching the VPS container's `HostConfig`). The 84.92-second captioned output passed full decode and was byte-identical to the owner-approved sample: 16,780,452 bytes, SHA-256 `906d6c63e2b13ee3b4795459148cee7bafe875784401ee568b3e0af8eff2105f`. Cgroup peak was exactly 805,306,368 bytes; `memory.events` recorded 60,353 `max` events and zero OOM/OOM-kill events. About 25 MiB swap was observed near completion. The render completed, but the peak at the cap means it demonstrated no memory margin. Do not enable concurrent caption renders based on this result.
 
 No production render, environment change, deployment, candidate mutation, or media cleanup occurred. `TRAILER_CAPTION_UNSAFE_TEST_MODE=true` and unset `TRAILER_CANDIDATE_RETENTION_DAYS` remain unchanged. The Feat-20 save cleanup and superseded-candidate cleanup remain the active file lifecycle protections.
+
+## Disk-backed output comparison — Feat-22 (2026-12-15)
+
+To check whether Feat-21's tmpfs output inflated the memory peak, the same 84.92-second DC336 render was repeated locally with the exact current image and the same 1 CPU, 768 MiB memory, 1,536 MiB memory+swap, network-disabled, read-only-input setup. Only the output target changed: this run used a temporary disk-backed bind mount. The result passed full decode and was byte-identical to the approved sample: H.264 Main/AAC-LC, 1280×1280, 84.92 s; 16,780,452 bytes; SHA-256 `906d6c63e2b13ee3b4795459148cee7bafe875784401ee568b3e0af8eff2105f`.
+
+Cgroup memory again peaked at exactly 805,306,368 bytes (768 MiB), with 12,303 `memory.max` events and zero OOM/OOM-kill events. Peak swap was 359,968,768 bytes (~343 MiB). Peak `memory.stat` categories were anon 795,586,560 bytes, file 21,794,816 bytes, shmem 0, and kernel 9,183,232 bytes. Disk-backed output did not lower peak memory; tmpfs was not the cause of cap saturation. The prior Feat-21 swap figure (~25 MiB) was an observed point-in-time value near completion, while this run captured the cgroup peak, so they are not directly comparable as peak-to-peak measurements.
+
+Conclusion: a single render can complete under the configured cap without OOM, but there is still no demonstrated memory margin, production peak-load headroom, or concurrent capacity. Keep rendering serial and leave `TRAILER_CAPTION_UNSAFE_TEST_MODE=true`. No VPS render, production configuration, deployment, database/candidate/media mutation, or cleanup occurred.
