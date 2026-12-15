@@ -94,7 +94,7 @@ const run = (): void => {
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.width, 1280);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.height, 1280);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.fontSize, 75);
-  assert.equal(TRAILER_RENDER_VISUAL_PROFILE.revision, 5);
+  assert.equal(TRAILER_RENDER_VISUAL_PROFILE.revision, 6);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.primaryColor, "&H000000FF");
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.maxLines, 2);
   assert.equal(TRAILER_RENDER_VISUAL_PROFILE.captions.horizontalPadding, 35);
@@ -109,6 +109,7 @@ const run = (): void => {
   assert.ok(filterGraph.includes("scale=1280:1280"));
   assert.ok(filterGraph.includes("overlay=0:820"));
   assert.ok(renderArgs.includes("avc1"));
+  assert.deepEqual(renderArgs.slice(renderArgs.indexOf("-threads:v"), renderArgs.indexOf("-threads:v") + 2), ["-threads:v", "1"]);
   assert.throws(() => buildTrailerRenderArgs({ coverPath: "cover", audioPath: "audio", outputPath: "out", durationSeconds: 0 }), /duration/i);
   assert.throws(() => validateTrailerRenderEvidence({
     ...validEvidence,
@@ -177,6 +178,7 @@ const run = (): void => {
   const captionFilter = captionArgs[captionArgs.indexOf("-vf") + 1];
   assert.ok(captionFilter.includes("fontsdir="));
   assert.ok(captionFilter.includes("setsar=1"));
+  assert.deepEqual(captionArgs.slice(captionArgs.indexOf("-threads:v"), captionArgs.indexOf("-threads:v") + 2), ["-threads:v", "1"]);
 
   const originalFetch = globalThis.fetch;
   let networkCalls = 0;
