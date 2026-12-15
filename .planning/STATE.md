@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-08-21)
 
 **Core value:** Serve the public frontend with stable backend-owned data contracts so page rendering no longer depends on legacy PHP responses or client-side reconstruction rules.
-**Current focus:** Feat-18 shifts the red karaoke fill 150 ms early while keeping static white-caption intervals and placement unchanged. The complete DC357 preview passed the focused renderer verifier, metadata checks, and full decode. Owner review is pending; no production deployment or unsafe-mode/retention change occurred.
+**Current focus:** Feat-18 shifts the red karaoke fill 150 ms early while keeping static white-caption intervals and placement unchanged. The owner approved the complete DC357 preview; Admin API release run 49559740128 passed tests, candidate smoke, and blue/green promotion. No unsafe-mode or retention configuration changed.
 
 ## Current Position
 
 Phase: Milestone v1.4 complete
 Plan: Feat-03 quick task — interim report in ecosystem planning
-Status: Feat-18 implementation ready for owner preview review on `Feat-18-shift-karaoke-fill-150ms`
-Last activity: 2026-12-15 — full DC357 preview rendered locally; no production deployment/configuration change
+Status: Feat-18 deployed through Admin API release run 49559740128
+Last activity: 2026-12-15 — owner-approved DC357 karaoke timing promoted to production
 
 ## Accumulated Context
 
