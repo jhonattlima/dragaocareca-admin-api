@@ -2,7 +2,7 @@
 
 Date: 2026-12-15  
 Repository: dragaocareca-admin-api  
-Status: Implementation and local validation complete; PR/release pending.
+Status: Merged and deployed through release run `49642133424`; VPS validation is recorded in Feat-24.
 
 ## Code change
 

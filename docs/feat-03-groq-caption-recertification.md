@@ -1,6 +1,6 @@
 # Feat-03 — Groq timed-caption recertification (interim evidence)
 
-**Status: INTERIM — a memory optimization is validated locally and awaits the API release; certification gates remain open.** The deployed image completed serial 84.92 s renders under VPS container limits with both tmpfs and disk-backed output, but reached the memory cap in each. Feat-23 found a single-video-thread setting that materially reduced isolated render memory while preserving output compatibility and near-identical visuals. The setting is not deployed yet. Peak-load/concurrent headroom and age-retention policy remain open. This does not authorize changing production certification settings.
+**Status: INTERIM — the memory optimization is deployed and validated in one serial VPS render; certification gates remain open.** Before Feat-23, the deployed image completed serial 84.92 s renders under VPS container limits with both tmpfs and disk-backed output, but reached the memory cap in each. Feat-23 applied a single-video-thread setting, materially reducing isolated render memory while preserving output compatibility and near-identical visuals; Feat-24 validated the deployed image on the VPS. Peak-load/concurrent headroom, the approved transcript calibration bundle, and age-retention policy remain open. This does not authorize changing production certification settings.
 
 ## Production state
 
@@ -144,4 +144,18 @@ The exact current API image (`ghcr.io/jhonattlima/dragaocareca-admin-api@sha256:
 
 The long result remained H.264 Main/AAC-LC, 1280×1280, yuv420p, SAR 1:1 and 84.924 s. It is 3,032 bytes (0.02%) smaller than the approved output. SSIM against the approved DC336 render was Y 0.996956, U 0.998014, V 0.998302, overall 0.997357; representative frame comparison was visually indistinguishable. The encoder thread bound is now applied to both waveform and timed-caption encodes in the Feat-23 API branch, with render profile revision 6 and verifier assertions for both builders. API typecheck and `verify:trailer-render-profile` passed locally.
 
-This demonstrates useful memory headroom for one isolated render at tested durations up to 84.92 s. It does not certify host peak-load behavior or concurrent renders. The API change is not deployed until its PR completes CI and its normal release workflow. Keep concurrency at one; `TRAILER_CAPTION_UNSAFE_TEST_MODE=true`, the evidence bundle gate, and unset age-retention policy remain unchanged. The memory optimization alone is not grounds to disable the unsafe override.
+This demonstrates useful memory headroom for one isolated render at tested durations up to 84.92 s. It does not certify host peak-load behavior or concurrent renders. The API change was subsequently merged and deployed through release run `49642133424`; Feat-24 records a separate serial render on that promoted image. Keep concurrency at one; `TRAILER_CAPTION_UNSAFE_TEST_MODE=true`, the evidence bundle gate, and unset age-retention policy remain unchanged. The memory optimization alone is not grounds to disable the unsafe override.
+
+## Deployed-image serial render on VPS — Feat-24 (2026-12-15)
+
+After Feat-23 release run `49642133424`, one isolated serial render was executed on the VPS using image `ghcr.io/jhonattlima/dragaocareca-admin-api@sha256:47b1784be7c8b1b01b1be3bb19356e4e2c343a50ad36ef0e5c5b94108760b3cb`. The approved DC336 trailer audio was copied to a temporary directory (SHA-256 matched `2df473e3e575f298a5f4661f54b447fc5ed39eaf65f55c50505cc6281f4eaa8e`); its cover and approved word-timed transcript were temporary copies too. The isolated container had no network, read-only input, 1 CPU, 768 MiB RAM, and 1,536 MiB total memory+swap. No production endpoint, candidate, DB row, setting, or media was changed.
+
+| Stage | Duration | Result |
+|---|---:|---|
+| Waveform render | 292.543 s | Success |
+| Timed-caption render | 93.664 s | Success |
+| Full decode | 7.413 s | Success |
+
+Final output: 16,777,987 bytes; SHA-256 `a9802d8351fe592f954de1a9a479d0effbed3590c4ec8dca119e706846c09843`; H.264 Main/AAC-LC, 1280×1280, yuv420p, SAR 1:1, duration 84.92 s. Container `memory.peak` was 405,782,528 bytes (~387 MiB), with zero swap, zero max events, zero OOM events, and exit 0. Host available RAM was ~2.65 GiB before, briefly reached a minimum of ~2.28 GiB during the run, then returned to ~2.65 GiB. Host PSI rose transiently during the render and receded after; host swap was ~234 MiB before and ~233 MiB afterward. The production API remained healthy and below 150 MiB in observed snapshots. `/health` reported the deployed commit ready with workers ready, and `https://feed.dragaocareca.com/` remained HTTP 200 with RSS content.
+
+The temporary test container, copied inputs, and rendered outputs were removed. This is one serial run during the observed host-load window; it does not establish peak-time or concurrent capacity, nor does it satisfy the transcript-accuracy calibration gate. Keep render concurrency at one and `TRAILER_CAPTION_UNSAFE_TEST_MODE=true`. Age-retention policy remains unset pending the owner decision.
