@@ -135,7 +135,7 @@ Recent decisions affecting current work:
 | 4 | corrigir renderização de convidados estruturados no feed RSS | 2026-10-16 | 56bf472 | — |
 | 5 | Normalizar destaques excedentes na geração de summary | 2026-11-06 | 121e4c2 | — |
 | 261214-ukl | Feat-15: normalize trailer participant names and sentence casing | 2026-12-14 | c9d6aed | [261214-ukl-feat-15-trailer-transcript-name-and-casing](./quick/261214-ukl-feat-15-trailer-transcript-name-and-casing/) |
-| 261214-vji | Feat-16: prevent overlapping rendered trailer captions | 2026-12-14 | in progress | [261214-vji-feat-16-prevent-overlapping-rendered-tra](./quick/261214-vji-feat-16-prevent-overlapping-rendered-tra/) |
+| 261214-vji | Feat-16: prevent overlapping rendered trailer captions | 2026-12-14 | `c99a312` (PR #20); production run `49442690717` | [261214-vji-feat-16-prevent-overlapping-rendered-tra](./quick/261214-vji-feat-16-prevent-overlapping-rendered-tra/) |
 
 ### Roadmap Evolution
 

@@ -1,7 +1,7 @@
 ---
 feature: Feat-16-fix-overlapping-trailer-captions
 date: 2026-12-14
-status: in-progress
+status: complete
 ---
 
 # Feat-16 — Prevent overlapping rendered trailer captions
@@ -23,4 +23,9 @@ The trailer render-profile verifier parses generated ASS dialogue times and chec
 
 ## Delivery
 
-PR, CI/CD promotion, and production health/feed checks remain pending.
+## Delivery
+
+- API PR #20 merged as `c99a312bd74072810265525d9a15d8a0993ca9a0`.
+- Production CI/CD run `49442690717` passed tests, immutable-image publication, candidate deployment, candidate smoke, and promotion.
+- Post-promotion `https://api.dragaocareca.com/health` returned HTTP 200 and `https://api.dragaocareca.com/v1/public/episodes?limit=1` returned HTTP 200.
+- No production episode rows or media were modified as part of the fix.
