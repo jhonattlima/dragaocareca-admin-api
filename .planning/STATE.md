@@ -3,10 +3,10 @@ gsd_state_version: "1.0"
 milestone: v1.4
 status: Awaiting next milestone
 stopped_at: Feat-23 FFmpeg encoder-thread memory reduction validated locally; API PR/release pending
-last_updated: "2026-12-15T19:45:27.000Z"
+last_updated: "2026-12-15T20:35:18.804Z"
 last_activity: 2026-12-15
-last_activity_desc: "Feat-23 reduced isolated serial DC336 render peak to ~478 MiB without swap or memory-limit events"
-state_head: c9d6aedd94d66af1aa21795ece8f5168ee96013e
+last_activity_desc: Feat-23 reduced isolated serial DC336 render peak to ~478 MiB without swap or memory-limit events
+state_head: 1d4a4c307b97a2c991c7c2284c1d229c790c7daa
 milestone_name: Trailer Video Publishing
 current_phase: 18
 current_phase_name: Episode hashtag authoring
@@ -141,6 +141,7 @@ Recent decisions affecting current work:
 | 261215-lgv | Feat-20: clean up unused trailer candidate files after successful episode Save | 2026-12-15 | API PR #26 merged as `f72ceba`; release run `49620655990` passed after retry | [Evidence](./quick/261215-lgv-feat-20-cleanup-unused-trailer-candidates-after-save/SUMMARY.md) |
 | 261215-f21 | Feat-21: measure serial timed-caption render under VPS container limits | 2026-12-15 | DC336 serial render matched approved output but saturated the 768 MiB memory cap; no production state changed | [Evidence](./quick/261215-f21-measure-serial-caption-render-vps-limits/SUMMARY.md) |
 | 261215-f22 | Feat-22: compare disk-backed and tmpfs timed-caption render memory | 2026-12-15 | Disk-backed DC336 render matched approved output but again saturated the 768 MiB cap; tmpfs was not the cause; no production state changed | [Evidence](./quick/261215-f22-compare-disk-backed-caption-memory/SUMMARY.md) |
+| 261215-nwd | Feat-23: profile and reduce FFmpeg timed-caption render memory | 2026-12-15 | 1d4a4c3 | [261215-nwd-profile-and-reduce-ffmpeg-caption-memory](./quick/261215-nwd-profile-and-reduce-ffmpeg-caption-memory/) |
 
 ### Roadmap Evolution
 
