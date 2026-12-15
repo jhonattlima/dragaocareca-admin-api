@@ -5,7 +5,7 @@ status: Awaiting next milestone
 stopped_at: Feat-24 deployed-image serial caption render validated on VPS; API/feed healthy and temporary artifacts removed
 last_updated: "2026-12-15T21:05:22.284Z"
 last_activity: 2026-12-15
-last_activity_desc: Feat-24 VPS render peaked at ~387 MiB without swap/limit/OOM; health and RSS checks passed
+last_activity_desc: Feat-25 confirmed the longest of 319 VPS trailer audios is covered by Feat-24's serial render
 state_head: a0dff4536b30ab15b3a264338837d089910fc344
 milestone_name: Trailer Video Publishing
 current_phase: 18
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-08-21)
 
 **Core value:** Serve the public frontend with stable backend-owned data contracts so page rendering no longer depends on legacy PHP responses or client-side reconstruction rules.
-**Current focus:** Feat-23 profile revision 6 is deployed. Feat-24 validated one serial DC336 timed-caption render on the VPS image: peak 405,782,528 B (~387 MiB), zero swap/max/OOM, full decode and H.264/AAC square-video contract passed. Host available memory briefly dipped from ~2.65 to ~2.28 GiB, then recovered; API remained healthy (<150 MiB observed) and RSS root stayed 200. Temporary container/files were removed; production data/media/candidates/config were not changed. One observed window does not establish peak-time or concurrent capacity. Keep renders serial and unsafe mode enabled; calibration artifact and age-retention period remain open.
+**Current focus:** Feat-23 profile revision 6 is deployed. Feat-24 validated DC336 serially on the VPS at 405,782,528 B (~387 MiB), with zero swap/max/OOM, full decode, and healthy API/feed. Feat-25 inventoried 319 current VPS trailer audios: DC336 (84.924 s) is the longest and is covered by Feat-24; this does not cap future uploads. One observed window is not peak/concurrency certification. Keep renders serial and `TRAILER_CAPTION_UNSAFE_TEST_MODE=true` until the human-reviewed Groq calibration bundle and representative capacity margin gates are met. Post-Save unused-candidate cleanup is implemented; age-based retention is an optional separate policy for abandoned candidates.
 
 ## Current Position
 
 Phase: Milestone v1.4 complete
 Plan: Feat-03 quick task — interim report in ecosystem planning
-Status: Serial render succeeds with memory margin in one VPS observation; peak-load/concurrency evidence, calibration artifact, and age-retention decision remain open
-Last activity: 2026-12-15 — Feat-24 deployed-image serial VPS render completed; temporary artifacts removed
+Status: Existing maximum trailer duration is covered by one successful serial VPS render; calibration and representative capacity gates remain open
+Last activity: 2026-12-15 — Feat-25 confirmed current trailer-duration coverage and documented cleanup boundaries
 
 ## Accumulated Context
 
@@ -143,6 +143,7 @@ Recent decisions affecting current work:
 | 261215-f22 | Feat-22: compare disk-backed and tmpfs timed-caption render memory | 2026-12-15 | Disk-backed DC336 render matched approved output but again saturated the 768 MiB cap; tmpfs was not the cause; no production state changed | [Evidence](./quick/261215-f22-compare-disk-backed-caption-memory/SUMMARY.md) |
 | 261215-nwd | Feat-23: profile and reduce FFmpeg timed-caption render memory | 2026-12-15 | 1d4a4c3 | [261215-nwd-profile-and-reduce-ffmpeg-caption-memory](./quick/261215-nwd-profile-and-reduce-ffmpeg-caption-memory/) |
 | 261215-vpsc | Feat-24: validate deployed timed-caption render under real VPS host conditions | 2026-12-15 | a0dff45 | [261215-vpsc-validate-caption-render-on-vps](./quick/261215-vpsc-validate-caption-render-on-vps/) |
+| 261215-docc | Feat-25: record API caption capacity coverage and candidate lifecycle boundaries | 2026-12-15 | Pending PR merge | [261215-docc](./quick/261215-docc/) |
 
 ### Roadmap Evolution
 
@@ -160,7 +161,7 @@ Recent decisions affecting current work:
 
 ### TD-001: Deploy remote-only transcription
 
-The application tries Gemini first for episode and trailer speech-to-text, falls back to Groq on error, and leaves the transcript available for manual correction if both fail. Local ASR is not used. Timed trailer karaoke now requests Groq word timestamps and preserves them privately across transcript edits; if a candidate lacks word timing, the worker attempts one Groq timing pass and still falls back safely to waveform-only output if unavailable. WhisperX/Wav2Vec calibration and alignment code is retired. Production still has `TRAILER_CAPTION_UNSAFE_TEST_MODE=true`; do not disable it until human-reviewed Groq references, target-image capacity, and a Groq-specific fail-closed gate are complete. `TRAILER_CANDIDATE_RETENTION_DAYS` remains unset pending a separate retention decision.
+The application tries Gemini first for episode and trailer speech-to-text, falls back to Groq on error, and leaves the transcript available for manual correction if both fail. Local ASR is not used. Timed trailer karaoke now requests Groq word timestamps and preserves them privately across transcript edits; if a candidate lacks word timing, the worker attempts one Groq timing pass and still falls back safely to waveform-only output if unavailable. WhisperX/Wav2Vec calibration and alignment code is retired. Production still has `TRAILER_CAPTION_UNSAFE_TEST_MODE=true`; do not disable it until human-reviewed Groq reference metrics and a Groq-specific fail-closed bundle are accepted, and representative capacity margin is established. The owner's requested post-Save cleanup of unused private candidates is implemented. `TRAILER_CANDIDATE_RETENTION_DAYS` remains unset; age-based cleanup is separate and optional for abandoned candidates.
 
 ## Session Continuity
 
