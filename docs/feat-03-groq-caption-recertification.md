@@ -1,6 +1,6 @@
 # Feat-03 — Groq timed-caption recertification (interim evidence)
 
-**Status: INTERIM — the 45 s, 84.92 s, and 14.56 s samples have owner approval.** Broader reference-corpus coverage, representative VPS capacity evidence, and retention policy remain open. This does not authorize changing production settings.
+**Status: INTERIM — the 45 s, 84.92 s, and 14.56 s samples have owner approval.** The exact current image completed a serial 84.92 s render under the VPS container limits, but reached the memory cap. Peak-load headroom and age-retention policy remain open. This does not authorize changing production settings.
 
 ## Production state
 
@@ -62,10 +62,10 @@ The fake-only candidate test confirms the accepted synthetic evidence path, fall
 ## Remaining gates
 
 - Expand the reference set if short, typical, and longer samples are required; current owner-reviewed coverage is 45 s and 84.92 s.
-- Feat-19 tested DC357 (45 s) and DC336 (84.92 s) concurrently on the exact current image at 1 CPU and the production Compose memory cap of 768 MiB each. Both completed with valid, byte-identical output hashes, zero OOM, and cgroup memory pegged at 768 MiB. The longer render used about 345 MiB of swap at a late-run observation; the shorter render also saturated memory and used swap. This is proof of completion under this local Docker configuration, not evidence of safe headroom on the VPS or during blue/green overlap. The local Docker Engine defaulted each 768 MiB container to 768 MiB additional swap; the VPS swap policy must be checked before treating this as production-capacity evidence.
+- Feat-19 tested DC357/DC336 concurrently; Feat-21 tested DC336 serially under the exact VPS container limits. Serial completion succeeded without OOM and matched the approved hash, but peaked at the full 768 MiB cap with 60,353 `max` events. Read-only VPS host headroom was measured, but no VPS render-time or loaded-host run was performed. This supports keeping one worker-enabled combined API runtime and no operational render concurrency; it does not prove headroom during peak host load.
 - Human review of current DC357/DC336 real-audio previews and Feat-19's 14.56-second DC362 sample is complete; synthetic capacity captions remain separate from human-reviewed transcript references.
 - Produce and install the evidence file and matching runtime image digest only after reference coverage and representative capacity evidence are sufficient.
-- Do not disable the unsafe override or set candidate retention until representative coverage and capacity gates pass and retention safeguards/duration are separately decided.
+- Do not disable the unsafe override: a production-approved calibration bundle with reference metrics and memory margin is still absent. Do not set age-based candidate retention until its duration is selected; Feat-20's post-Save cleanup and successful-generation supersession cleanup remain active.
 
 No deploy was performed. The VPS remained healthy, and no production media or data was modified.
 
@@ -111,3 +111,13 @@ The earlier Feat-17 samples were generated from an image that became stale after
 The DC357 render is byte-identical to the complete preview the owner approved for Feat-18. The owner also reviewed and approved DC336 wording, speech timing, and the interaction with lettering embedded in its cover. These are two accepted samples, not a comprehensive reference corpus. The DC336 review file is `E:\\Jhonatt\\Downloads\\Feat-17-Caption-Review-2026-12-15-current-image\\DC336\\captioned.mp4`; transcripts and JSON evidence are alongside it.
 
 Both isolated serial renders completed without OOM, with cgroup memory peaking at the configured 768 MiB limit. The renders demonstrate success at one job under that cap, but no memory headroom, concurrent throughput, or blue/green capacity. They do not justify disabling `TRAILER_CAPTION_UNSAFE_TEST_MODE` or setting retention. Those production settings remain unchanged pending representative capacity evidence and a retention decision.
+
+## VPS resource inspection and serial current-image run — Feat-21 (2026-12-15)
+
+The VPS was inspected read-only. At the observation time the host reported 3.8 GiB RAM total, 1.3 GiB used, 188 MiB free, 2.6 GiB buff/cache, and 2.5 GiB available; swap was 2.0 GiB total with 234 MiB in use. Memory PSI averages were 0.00 over 10/60/300 seconds. The combined API container was at 90.6 MiB / 768 MiB and 0.70% CPU. Its Docker limits are 805,306,368 bytes memory, 1,610,612,736 bytes memory+swap, and 1 CPU. These are point-in-time host/service observations, not a render-time peak or a guarantee under concurrent site traffic.
+
+The Admin API blue-green workflow starts the candidate with background workers disabled. Promotion stops the old combined API container before recreating/enabling the new worker-enabled runtime. This prevents a release from intentionally running two trailer candidate workers at once; it does not guarantee headroom against unrelated host load or another accidentally enabled API replica.
+
+One serial render was run locally from read-only DC336 inputs using the exact current image `ghcr.io/jhonattlima/dragaocareca-admin-api@sha256:763d00b95cfa1cce856a81e4a13fc2f32fdfcc5034b9b718f3fecf261c452d43`, with network disabled, output in container tmpfs, 1 CPU, 768 MiB memory, and 1,536 MiB total memory+swap (matching the VPS container's `HostConfig`). The 84.92-second captioned output passed full decode and was byte-identical to the owner-approved sample: 16,780,452 bytes, SHA-256 `906d6c63e2b13ee3b4795459148cee7bafe875784401ee568b3e0af8eff2105f`. Cgroup peak was exactly 805,306,368 bytes; `memory.events` recorded 60,353 `max` events and zero OOM/OOM-kill events. About 25 MiB swap was observed near completion. The render completed, but the peak at the cap means it demonstrated no memory margin. Do not enable concurrent caption renders based on this result.
+
+No production render, environment change, deployment, candidate mutation, or media cleanup occurred. `TRAILER_CAPTION_UNSAFE_TEST_MODE=true` and unset `TRAILER_CANDIDATE_RETENTION_DAYS` remain unchanged. The Feat-20 save cleanup and superseded-candidate cleanup remain the active file lifecycle protections.
