@@ -133,7 +133,8 @@ export const buildTrailerAssCaptions = (cues: TrailerCaptionCue[]): string => {
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, Effect, Text",
   ];
-  const events: string[] = [];
+  const events: Array<{ startSeconds: number; endSeconds: number; order: number; text: string }> = [];
+  let eventOrder = 0;
 
   for (const cue of cues) {
     const words = cue.words.filter((word) =>
@@ -174,12 +175,29 @@ export const buildTrailerAssCaptions = (cues: TrailerCaptionCue[]): string => {
         const text = `{\\an5\\pos(${profile.width / 2},${profile.captions.anchorY})}${timingTokens
           ? timedLines
           : `{\\kf${duration}}${card.join("\\N")}`}`;
-        events.push(`Dialogue: 0,${formatAssTime(cardStart)},${formatAssTime(cardEnd)},Reels,,${profile.captions.horizontalPadding},${profile.captions.horizontalPadding},,${text}`);
+        events.push({ startSeconds: cardStart, endSeconds: cardEnd, order: eventOrder++, text });
       }
     }
   }
 
-  return `${header.join("\n")}\n${events.join("\n")}\n`;
+  const orderedEvents = events.sort((left, right) => left.startSeconds - right.startSeconds || left.order - right.order);
+  const minimumGapCentiseconds = Math.max(1, Math.ceil(100 / profile.frameRate));
+  const dialogueLines: string[] = [];
+  for (let index = 0; index < orderedEvents.length; index += 1) {
+    const event = orderedEvents[index];
+    const startCentiseconds = Math.max(0, Math.round(event.startSeconds * 100));
+    const naturalEndCentiseconds = Math.round(event.endSeconds * 100);
+    const nextStartCentiseconds = orderedEvents[index + 1]
+      ? Math.max(0, Math.round(orderedEvents[index + 1].startSeconds * 100))
+      : Number.POSITIVE_INFINITY;
+    const endCentiseconds = Math.min(naturalEndCentiseconds, nextStartCentiseconds - minimumGapCentiseconds);
+    if (endCentiseconds <= startCentiseconds) continue;
+    dialogueLines.push(
+      `Dialogue: 0,${formatAssTime(startCentiseconds / 100)},${formatAssTime(endCentiseconds / 100)},Reels,,${profile.captions.horizontalPadding},${profile.captions.horizontalPadding},,${event.text}`,
+    );
+  }
+
+  return `${header.join("\n")}\n${dialogueLines.join("\n")}\n`;
 };
 
 export const buildTrailerRenderArgs = (input: TrailerRenderInputs): string[] => {
