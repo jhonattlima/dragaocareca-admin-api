@@ -457,6 +457,33 @@ export const trailerCandidateRepository = {
     });
   },
 
+  queueUnusedAfterEpisodeSave(episodeId: number, preservedCandidateId: string | null): number {
+    const db = getDb();
+    return inImmediateTransaction(() => {
+      const rows = db.prepare(`SELECT candidate_id, snapshot_relative_path FROM trailer_candidate_versions
+        WHERE episode_id = ? AND (? IS NULL OR candidate_id <> ?)
+          AND NOT EXISTS (SELECT 1 FROM trailer_promotion_journals j
+            WHERE j.candidate_id = trailer_candidate_versions.candidate_id AND j.phase NOT IN ('committed', 'aborted'))`)
+        .all(episodeId, preservedCandidateId, preservedCandidateId) as Array<{ candidate_id: string; snapshot_relative_path: string }>;
+      if (rows.length === 0) return 0;
+      const now = nowIso();
+      db.prepare(`UPDATE trailer_candidate_versions SET status = 'superseded', updated_at = ?
+        WHERE episode_id = ? AND (? IS NULL OR candidate_id <> ?)
+          AND NOT EXISTS (SELECT 1 FROM trailer_promotion_journals j
+            WHERE j.candidate_id = trailer_candidate_versions.candidate_id AND j.phase NOT IN ('committed', 'aborted'))`)
+        .run(now, episodeId, preservedCandidateId, preservedCandidateId);
+      db.prepare(`UPDATE trailer_candidate_attempts SET status = 'interrupted', ended_at = ?,
+        error_category = 'episode_saved', error_message = 'Episode was saved before this candidate was selected'
+        WHERE status IN ('processing', 'waiting_capacity') AND candidate_id IN (
+          SELECT candidate_id FROM trailer_candidate_versions WHERE episode_id = ? AND status = 'superseded'
+        )`).run(now, episodeId);
+      const enqueue = db.prepare(`INSERT OR IGNORE INTO trailer_candidate_file_cleanup
+        (candidate_id, relative_directory, created_at) VALUES (?, ?, ?)`);
+      for (const row of rows) enqueue.run(row.candidate_id, row.snapshot_relative_path, now);
+      return rows.length;
+    });
+  },
+
   queueFileCleanup(candidateId: string, relativeDirectory: string): void {
     getDb().prepare(`INSERT OR IGNORE INTO trailer_candidate_file_cleanup
       (candidate_id, relative_directory, created_at) VALUES (?, ?, ?)`)
@@ -514,11 +541,8 @@ export const trailerCandidateRepository = {
     if (!candidate) return true;
     if (candidate.snapshot_relative_path !== relativeDirectory || !["stale", "superseded"].includes(candidate.status)) return false;
     const protectedReference = db.prepare(`SELECT 1
-      FROM trailer_candidate_decisions d LEFT JOIN trailer_promotion_journals j ON j.candidate_id = d.candidate_id
-      WHERE d.candidate_id = ? AND d.decision = 'approved'
-      UNION ALL
-      SELECT 1 FROM trailer_promotion_journals j WHERE j.candidate_id = ? AND j.phase <> 'aborted'
-      LIMIT 1`).get(candidateId, candidateId);
+      FROM trailer_promotion_journals j WHERE j.candidate_id = ? AND j.phase NOT IN ('committed', 'aborted')
+      LIMIT 1`).get(candidateId);
     return !protectedReference;
   },
 
