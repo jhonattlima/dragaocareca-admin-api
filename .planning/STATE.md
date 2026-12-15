@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-08-21)
 
 **Core value:** Serve the public frontend with stable backend-owned data contracts so page rendering no longer depends on legacy PHP responses or client-side reconstruction rules.
-**Current focus:** Feat-23 profile revision 6 is deployed. Feat-24 validated DC336 serially on the VPS at 405,782,528 B (~387 MiB), with zero swap/max/OOM, full decode, and healthy API/feed. Feat-25 inventoried 319 current VPS trailer audios: DC336 (84.924 s) is the longest and is covered by Feat-24; this does not cap future uploads. One observed window is not peak/concurrency certification. Keep renders serial and `TRAILER_CAPTION_UNSAFE_TEST_MODE=true` until the human-reviewed Groq calibration bundle and representative capacity margin gates are met. Post-Save unused-candidate cleanup is implemented; age-based retention is an optional separate policy for abandoned candidates.
+**Current focus:** Feat-23 profile revision 6 is deployed. Feat-24 validated DC336 serially on the VPS at 405,782,528 B (~387 MiB), with zero swap/max/OOM, full decode, and healthy API/feed. Feat-25 inventoried 319 current VPS trailer audios: DC336 (84.924 s) is the longest and is covered by Feat-24; this does not cap future uploads. On 2026-12-15, the owner accepted the visual/sync quality of DC336, DC357, and DC362-short; occasional word fixes remain manual in Admin UI. This is qualitative review, not word-level ground truth or numeric timing calibration. Keep renders serial and `TRAILER_CAPTION_UNSAFE_TEST_MODE=true` while the evidence contract is reconciled with this preview-and-manual-edit workflow. Post-Save unused-candidate cleanup is implemented; age-based retention is optional and separate.
 
 ## Current Position
 
 Phase: Milestone v1.4 complete
 Plan: Feat-03 quick task — interim report in ecosystem planning
-Status: Existing maximum trailer duration is covered by one successful serial VPS render; calibration and representative capacity gates remain open
-Last activity: 2026-12-15 — Feat-25 confirmed current trailer-duration coverage and documented cleanup boundaries
+Status: Three current-image samples have qualitative owner acceptance; numeric calibration contract and peak/concurrency capacity gates remain open
+Last activity: 2026-12-15 — Feat-26 recorded owner review of the three current-image caption samples
 
 ## Accumulated Context
 
@@ -144,6 +144,7 @@ Recent decisions affecting current work:
 | 261215-nwd | Feat-23: profile and reduce FFmpeg timed-caption render memory | 2026-12-15 | 1d4a4c3 | [261215-nwd-profile-and-reduce-ffmpeg-caption-memory](./quick/261215-nwd-profile-and-reduce-ffmpeg-caption-memory/) |
 | 261215-vpsc | Feat-24: validate deployed timed-caption render under real VPS host conditions | 2026-12-15 | a0dff45 | [261215-vpsc-validate-caption-render-on-vps](./quick/261215-vpsc-validate-caption-render-on-vps/) |
 | 261215-docc | Feat-25: record API caption capacity coverage and candidate lifecycle boundaries | 2026-12-15 | PR #31 → `14ee03a` | [261215-docc](./quick/261215-docc/) |
+| 261215-feat-26 | Feat-26: record owner review of current Groq caption samples | 2026-12-15 | Documentation only; no runtime or production changes | [261215-feat-26-record-caption-sample-review](./quick/261215-feat-26-record-caption-sample-review/) |
 
 ### Roadmap Evolution
 

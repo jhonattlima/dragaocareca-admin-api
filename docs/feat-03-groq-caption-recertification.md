@@ -163,3 +163,10 @@ The temporary test container, copied inputs, and rendered outputs were removed. 
 ## Current trailer duration coverage — Feat-25 (2026-12-15)
 
 A read-only inventory of 319 production `trailer.mp3` files found the longest current audio at API episode 336: 84.924082 seconds. The next longest were episode 125 at 75.833469 seconds and episode 361 at 62.511020 seconds. DC336 was already rendered successfully in Feat-24 on the promoted image under the VPS resource limits. This confirms coverage of the current stored inventory only; it does not cap or reject longer future trailer uploads, nor prove peak-load or concurrent capacity. The owner-requested cleanup after Save is implemented; `TRAILER_CANDIDATE_RETENTION_DAYS` remains unset for the distinct optional case of abandoned candidates.
+
+
+## Owner review follow-up — 2026-12-15 (Feat-26)
+
+The owner watched the current-image previews for DC336, DC357, and DC362-short and said they looked acceptable. Occasional recognition errors in words will be corrected manually in the Admin UI transcript. This accepts the rendered appearance and observed synchronization for these three samples; it does not claim word-level reference transcription, measured corpus WER, or numeric onset/offset error. The owner found a 411-word review spreadsheet too laborious, so that spreadsheet is not a remaining action.
+
+This feedback changes the human-review record, not the runtime gate. The current evidence schema requires numeric word/timing metrics and an exact-image capacity record; no values were inferred from visual approval. Production settings remain unchanged, the unsafe test override remains enabled, and rendering remains serial. The remaining technical decision is to reconcile the runtime evidence contract with the operator workflow: correct transcript wording manually, inspect the rendered preview, then explicitly upload/publish it.
