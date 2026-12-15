@@ -1,7 +1,7 @@
 ---
 feature: Feat-18-shift-karaoke-fill-150ms
 date: 2026-12-15
-status: awaiting-owner-review
+status: deployed
 ---
 
 # Feat-18 — Shift red karaoke fill without moving white captions
@@ -22,4 +22,4 @@ status: awaiting-owner-review
 - Exact production FFmpeg image: `ghcr.io/jhonattlima/dragaocareca-admin-api@sha256:e1c95603bc826c98f8e9bdb801fc78d659644ad60ecde78037db426def6a6407`.
 - `npm run build` and focused `verify-trailer-render-profile` passed. The generated ASS was compared to the previous sample: all 20 static caption intervals and wrapped text matched; fill lead was 150 ms except the media-start clamp.
 
-No production write, configuration change, or deploy was performed. Owner review is pending.
+The owner approved the preview on 2026-12-15. Admin API PR [#23](https://github.com/jhonattlima/dragaocareca-admin-api/pull/23) merged as `9450b7584c766fdb1d4fdb0ee0e74b390a2e819e`; release workflow [run #20](https://github.com/jhonattlima/dragaocareca-admin-api/actions/runs/49559740128) passed contract tests, immutable image publication, VPS candidate deployment, smoke test, and blue/green promotion. No episode was uploaded or published externally during validation.
