@@ -2,11 +2,11 @@
 gsd_state_version: "1.0"
 milestone: v1.4
 status: Awaiting next milestone
-stopped_at: Feat-23 FFmpeg encoder-thread memory reduction validated locally; API PR/release pending
-last_updated: "2026-12-15T20:35:18.804Z"
+stopped_at: Feat-24 deployed-image serial caption render validated on VPS; API/feed healthy and temporary artifacts removed
+last_updated: "2026-12-15T21:05:22.284Z"
 last_activity: 2026-12-15
-last_activity_desc: Feat-23 reduced isolated serial DC336 render peak to ~478 MiB without swap or memory-limit events
-state_head: 1d4a4c307b97a2c991c7c2284c1d229c790c7daa
+last_activity_desc: Feat-24 VPS render peaked at ~387 MiB without swap/limit/OOM; health and RSS checks passed
+state_head: a0dff4536b30ab15b3a264338837d089910fc344
 milestone_name: Trailer Video Publishing
 current_phase: 18
 current_phase_name: Episode hashtag authoring
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-08-21)
 
 **Core value:** Serve the public frontend with stable backend-owned data contracts so page rendering no longer depends on legacy PHP responses or client-side reconstruction rules.
-**Current focus:** Feat-23 added `-threads:v 1` to both FFmpeg video encodes (profile revision 6). On the exact current image, isolated serial runs peaked at ~437 MiB for DC362 and ~478 MiB for 84.92-second DC336, with zero swap, memory-limit events, or OOM. The long result passed full decode and had 0.997357 SSIM against the approved output. Typecheck and profile verifier passed. The API change awaits PR CI/release. This does not prove peak-host or concurrent capacity; keep renders serial and leave unsafe-mode/retention settings unchanged. Feat-20 cleanup after successful Save is deployed through release run `49620655990`.
+**Current focus:** Feat-23 profile revision 6 is deployed. Feat-24 validated one serial DC336 timed-caption render on the VPS image: peak 405,782,528 B (~387 MiB), zero swap/max/OOM, full decode and H.264/AAC square-video contract passed. Host available memory briefly dipped from ~2.65 to ~2.28 GiB, then recovered; API remained healthy (<150 MiB observed) and RSS root stayed 200. Temporary container/files were removed; production data/media/candidates/config were not changed. One observed window does not establish peak-time or concurrent capacity. Keep renders serial and unsafe mode enabled; calibration artifact and age-retention period remain open.
 
 ## Current Position
 
 Phase: Milestone v1.4 complete
 Plan: Feat-03 quick task — interim report in ecosystem planning
-Status: Serial render succeeds at current limits but saturates memory; loaded VPS headroom and age-retention decision remain open
-Last activity: 2026-12-15 — Feat-23 local encoder-thread memory reduction validated; PR/release pending
+Status: Serial render succeeds with memory margin in one VPS observation; peak-load/concurrency evidence, calibration artifact, and age-retention decision remain open
+Last activity: 2026-12-15 — Feat-24 deployed-image serial VPS render completed; temporary artifacts removed
 
 ## Accumulated Context
 
@@ -142,6 +142,7 @@ Recent decisions affecting current work:
 | 261215-f21 | Feat-21: measure serial timed-caption render under VPS container limits | 2026-12-15 | DC336 serial render matched approved output but saturated the 768 MiB memory cap; no production state changed | [Evidence](./quick/261215-f21-measure-serial-caption-render-vps-limits/SUMMARY.md) |
 | 261215-f22 | Feat-22: compare disk-backed and tmpfs timed-caption render memory | 2026-12-15 | Disk-backed DC336 render matched approved output but again saturated the 768 MiB cap; tmpfs was not the cause; no production state changed | [Evidence](./quick/261215-f22-compare-disk-backed-caption-memory/SUMMARY.md) |
 | 261215-nwd | Feat-23: profile and reduce FFmpeg timed-caption render memory | 2026-12-15 | 1d4a4c3 | [261215-nwd-profile-and-reduce-ffmpeg-caption-memory](./quick/261215-nwd-profile-and-reduce-ffmpeg-caption-memory/) |
+| 261215-vpsc | Feat-24: validate deployed timed-caption render under real VPS host conditions | 2026-12-15 | a0dff45 | [261215-vpsc-validate-caption-render-on-vps](./quick/261215-vpsc-validate-caption-render-on-vps/) |
 
 ### Roadmap Evolution
 
