@@ -2,7 +2,7 @@ import path from "node:path";
 
 export const TRAILER_RENDER_VISUAL_PROFILE = Object.freeze({
   profileId: "square-reels-karaoke-v2",
-  revision: 4,
+  revision: 5,
   width: 1280,
   height: 1280,
   frameRate: 25,
@@ -25,8 +25,8 @@ export const TRAILER_RENDER_VISUAL_PROFILE = Object.freeze({
     fontFile: path.resolve(__dirname, "../../assets/fonts/Montserrat-ExtraBold.ttf"),
     fontSize: 75,
     primaryColor: "&H000000FF", // ASS karaoke fill uses red (BBGGRR)
-    secondaryColor: "&H00FFFFFF", // Unfilled caption text is white (BBGGRR)
     outlineColor: "&H00000000",
+    karaokeLeadSeconds: 0.15,
     outlinePx: 3,
     horizontalPadding: 35,
     reservedTop: 1040,
@@ -128,12 +128,13 @@ export const buildTrailerAssCaptions = (cues: TrailerCaptionCue[]): string => {
     "",
     "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Reels,${profile.captions.fontName},${profile.captions.fontSize},${profile.captions.primaryColor},${profile.captions.secondaryColor},${profile.captions.outlineColor},&H80000000,-1,0,0,0,95,100,0,0,1,${profile.captions.outlinePx},0,5,${profile.captions.horizontalPadding},${profile.captions.horizontalPadding},0,1`,
+    `Style: Reels,${profile.captions.fontName},${profile.captions.fontSize},&H00FFFFFF,&H00FFFFFF,${profile.captions.outlineColor},&H80000000,-1,0,0,0,95,100,0,0,1,${profile.captions.outlinePx},0,5,${profile.captions.horizontalPadding},${profile.captions.horizontalPadding},0,1`,
+    `Style: Karaoke,${profile.captions.fontName},${profile.captions.fontSize},${profile.captions.primaryColor},&HFFFFFFFF,&HFF000000,&HFF000000,-1,0,0,0,95,100,0,0,1,0,0,5,${profile.captions.horizontalPadding},${profile.captions.horizontalPadding},0,1`,
     "",
     "[Events]",
     "Format: Layer, Start, End, Style, Name, MarginL, MarginR, Effect, Text",
   ];
-  const events: Array<{ startSeconds: number; endSeconds: number; order: number; text: string }> = [];
+  const events: Array<{ startSeconds: number; endSeconds: number; order: number; text: string; karaokeText: string }> = [];
   let eventOrder = 0;
 
   for (const cue of cues) {
@@ -146,11 +147,11 @@ export const buildTrailerAssCaptions = (cues: TrailerCaptionCue[]): string => {
       const timingTokens = phrase.wordTimings?.length === phraseTokens.length ? phrase.wordTimings : null;
       const cards = wrapCaptionPhrase(safeAssText(phrase.text));
       let tokenIndex = 0;
-      let elapsed = phrase.startSeconds;
       let consumedTokens = 0;
       for (const card of cards) {
         const cardTokens = card.flatMap((line) => line.split(/\s+/u));
         const cardStartIndex = tokenIndex;
+        let elapsed = timingTokens?.[cardStartIndex]?.startSeconds ?? phrase.startSeconds;
         const timedLines = card.map((line) => line.split(/\s+/u).map((token) => {
           const timing = timingTokens?.[tokenIndex];
           tokenIndex += 1;
@@ -172,10 +173,17 @@ export const buildTrailerAssCaptions = (cues: TrailerCaptionCue[]): string => {
         }
         consumedTokens += cardTokens.length;
         const duration = Math.max(1, Math.round((cardEnd - cardStart) * 100));
-        const text = `{\\an5\\pos(${profile.width / 2},${profile.captions.anchorY})}${timingTokens
+        const position = `{\\an5\\pos(${profile.width / 2},${profile.captions.anchorY})}`;
+        const karaokeText = `${position}${timingTokens
           ? timedLines
           : `{\\kf${duration}}${card.join("\\N")}`}`;
-        events.push({ startSeconds: cardStart, endSeconds: cardEnd, order: eventOrder++, text });
+        events.push({
+          startSeconds: cardStart,
+          endSeconds: cardEnd,
+          order: eventOrder++,
+          text: `${position}${card.join("\\N")}`,
+          karaokeText,
+        });
       }
     }
   }
@@ -183,17 +191,37 @@ export const buildTrailerAssCaptions = (cues: TrailerCaptionCue[]): string => {
   const orderedEvents = events.sort((left, right) => left.startSeconds - right.startSeconds || left.order - right.order);
   const minimumGapCentiseconds = Math.max(1, Math.ceil(100 / profile.frameRate));
   const dialogueLines: string[] = [];
-  for (let index = 0; index < orderedEvents.length; index += 1) {
-    const event = orderedEvents[index];
+  const timedEvents = orderedEvents.map((event, index) => {
     const startCentiseconds = Math.max(0, Math.round(event.startSeconds * 100));
     const naturalEndCentiseconds = Math.round(event.endSeconds * 100);
     const nextStartCentiseconds = orderedEvents[index + 1]
       ? Math.max(0, Math.round(orderedEvents[index + 1].startSeconds * 100))
       : Number.POSITIVE_INFINITY;
     const endCentiseconds = Math.min(naturalEndCentiseconds, nextStartCentiseconds - minimumGapCentiseconds);
-    if (endCentiseconds <= startCentiseconds) continue;
+    if (endCentiseconds <= startCentiseconds) return null;
+    const endSeconds = endCentiseconds / 100;
+    const displayDuration = endSeconds - startCentiseconds / 100;
+    const karaokeLeadSeconds = Math.min(
+      profile.captions.karaokeLeadSeconds,
+      Math.max(0, displayDuration - 1 / profile.frameRate),
+      event.startSeconds,
+    );
+    const karaokeStartCentiseconds = Math.max(0, startCentiseconds - Math.round(karaokeLeadSeconds * 100));
+    return { event, startCentiseconds, endCentiseconds, karaokeStartCentiseconds };
+  }).filter((event): event is NonNullable<typeof event> => event !== null);
+  for (let index = 0; index < timedEvents.length; index += 1) {
+    const timedEvent = timedEvents[index];
+    if (!timedEvent) continue;
+    const { event, startCentiseconds, endCentiseconds, karaokeStartCentiseconds } = timedEvent;
+    // The red layer starts early but remains fully transparent until the
+    // static white caption's original start. Keep its end on the same clipped
+    // display boundary so the completed red fill stays visible with the text.
+    const karaokeEndCentiseconds = endCentiseconds;
+    if (karaokeEndCentiseconds <= karaokeStartCentiseconds) continue;
+    const karaokeLeadMilliseconds = Math.round((startCentiseconds - karaokeStartCentiseconds) * 10);
     dialogueLines.push(
       `Dialogue: 0,${formatAssTime(startCentiseconds / 100)},${formatAssTime(endCentiseconds / 100)},Reels,,${profile.captions.horizontalPadding},${profile.captions.horizontalPadding},,${event.text}`,
+      `Dialogue: 1,${formatAssTime(karaokeStartCentiseconds / 100)},${formatAssTime(karaokeEndCentiseconds / 100)},Karaoke,,${profile.captions.horizontalPadding},${profile.captions.horizontalPadding},,{\\alpha&HFF&\\t(${karaokeLeadMilliseconds},${karaokeLeadMilliseconds + 1},\\alpha&H00&)}${event.karaokeText}`,
     );
   }
 
