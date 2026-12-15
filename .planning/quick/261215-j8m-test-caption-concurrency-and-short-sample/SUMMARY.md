@@ -35,9 +35,9 @@ Both media files passed full output probing and decode; the hashes match the pre
 
 ## Candidate lifecycle
 
-**Generate trailer** snapshots and hashes the source cover, trailer audio, and transcript, then creates/reuses a private candidate ID/version. A later generation does not immediately remove the previous ready candidate. Source changes during a job can mark it `stale`; a later decision/replacement can mark it `superseded`. Only `stale`/`superseded` candidates older than configured `TRAILER_CANDIDATE_RETENTION_DAYS` are eligible. Approved decisions and non-aborted promotion journals protect candidates. Cleanup revalidates the candidate ID/path/status/references, source/output SHA-256, and active file use. It runs at worker bootstrap, after candidate processing, and after episode deletion.
+**Generate trailer** snapshots and hashes the source cover, trailer audio, and transcript, then creates/reuses a private candidate ID/version. The previous ready candidate remains available while the new render runs. Once a newer candidate becomes ready, older unapproved ready/stale/superseded files are queued for immediate cleanup; approved decisions and non-aborted promotion journals protect candidates. Source changes during a job can mark that candidate `stale`. Separately, configured `TRAILER_CANDIDATE_RETENTION_DAYS` age-cleans old `stale`/`superseded` records that remain. Cleanup revalidates the candidate ID/path/status/references, source/output SHA-256, and active file use. It runs at worker bootstrap, after candidate processing, and after episode deletion.
 
-Production leaves `TRAILER_CANDIDATE_RETENTION_DAYS` unset. Age-based retention is disabled. This work did not activate cleanup or delete candidates.
+Production leaves `TRAILER_CANDIDATE_RETENTION_DAYS` unset, so age-based retention is disabled; normal cleanup of superseded files after a successful newer render remains active. This work did not run cleanup or delete candidates.
 
 ## Remaining decision
 
