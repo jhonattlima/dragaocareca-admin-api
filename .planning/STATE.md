@@ -137,7 +137,7 @@ Recent decisions affecting current work:
 | 261214-ukl | Feat-15: normalize trailer participant names and sentence casing | 2026-12-14 | c9d6aed | [261214-ukl-feat-15-trailer-transcript-name-and-casing](./quick/261214-ukl-feat-15-trailer-transcript-name-and-casing/) |
 | 261214-vji | Feat-16: prevent overlapping rendered trailer captions | 2026-12-14 | `c99a312` (PR #20); production run `49442690717` | [261214-vji-feat-16-prevent-overlapping-rendered-tra](./quick/261214-vji-feat-16-prevent-overlapping-rendered-tra/) |
 | 261215-vdr | Feat-17: refresh Groq caption review samples against the current production image | 2026-12-15 | Documentation/evidence only; both current-image samples owner-approved; broader capacity/retention gates remain | [Evidence](./quick/261215-vdr-feat-17-refresh-caption-review-samples/SUMMARY.md) |
-| 261215-j8m | Feat-19: test concurrent timed-caption renders and generate a short current-image sample | 2026-12-15 | Two concurrent renders passed at 768 MiB/1 CPU with cap saturation and swap; DC362 short preview awaits owner review | [Evidence](./quick/261215-j8m-test-caption-concurrency-and-short-sample/SUMMARY.md) |
+| 261215-j8m | Feat-19: test concurrent timed-caption renders and generate a short current-image sample | 2026-12-15 | API draft PR #25; two renders passed at 768 MiB/1 CPU with cap saturation and swap; DC362 short preview awaits owner review | [Evidence](./quick/261215-j8m-test-caption-concurrency-and-short-sample/SUMMARY.md) |
 
 ### Roadmap Evolution
 
