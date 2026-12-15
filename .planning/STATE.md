@@ -1,21 +1,21 @@
 ---
-gsd_state_version: 1.0
+gsd_state_version: "1.0"
 milestone: v1.4
 status: Awaiting next milestone
 stopped_at: Completed 17-05-PLAN.md
-last_updated: "2026-12-13T17:44:46.000Z"
-last_activity: 2026-12-13
+last_updated: "2026-12-15T01:08:41.600Z"
+last_activity: 2026-12-14
 last_activity_desc: "Feat-03 interim: preserve Groq trailer cue precision and fix phrase caption layout; certification awaits human and capacity evidence"
-state_head: 121e4c27696772bc518893bc53b8f6364f5070d2
+state_head: c9d6aedd94d66af1aa21795ece8f5168ee96013e
+milestone_name: Trailer Video Publishing
+current_phase: 18
+current_phase_name: Episode hashtag authoring
+current_plan: 4
 progress:
   total_phases: 0
   completed_phases: 0
   total_plans: 0
   completed_plans: 0
-milestone_name: Trailer Video Publishing
-current_phase: 18
-current_phase_name: Episode hashtag authoring
-current_plan: 4
 ---
 
 # Project State
@@ -134,6 +134,7 @@ Recent decisions affecting current work:
 | 261009-lr9 | Corrigir recuperação de container Instagram ainda em processamento | 2026-10-09 | a9b811e | [261009-lr9](../../../.planning/quick/261009-lr9-corrigir-entrega-ausente-do-instagram-ap/) |
 | 4 | corrigir renderização de convidados estruturados no feed RSS | 2026-10-16 | 56bf472 | — |
 | 5 | Normalizar destaques excedentes na geração de summary | 2026-11-06 | 121e4c2 | — |
+| 261214-ukl | Feat-15: normalize trailer participant names and sentence casing | 2026-12-14 | c9d6aed | [261214-ukl-feat-15-trailer-transcript-name-and-casing](./quick/261214-ukl-feat-15-trailer-transcript-name-and-casing/) |
 
 ### Roadmap Evolution
 
