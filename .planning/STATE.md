@@ -5,7 +5,7 @@ status: Awaiting next milestone
 stopped_at: Completed 17-05-PLAN.md
 last_updated: "2026-12-15T13:30:00.000Z"
 last_activity: 2026-12-15
-last_activity_desc: "Feat-18: separate static white captions and red karaoke fill; DC357 preview awaits owner timing review"
+last_activity_desc: "Feat-18 deployed; owner approved both current-image Feat-17 caption samples; broader capacity/retention gates remain"
 state_head: c9d6aedd94d66af1aa21795ece8f5168ee96013e
 milestone_name: Trailer Video Publishing
 current_phase: 18
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-08-21)
 
 **Core value:** Serve the public frontend with stable backend-owned data contracts so page rendering no longer depends on legacy PHP responses or client-side reconstruction rules.
-**Current focus:** Feat-18 shifts the red karaoke fill 150 ms early while keeping static white-caption intervals and placement unchanged. The owner approved the complete DC357 preview; Admin API release run 49559740128 passed tests, candidate smoke, and blue/green promotion. No unsafe-mode or retention configuration changed.
+**Current focus:** Feat-18 shifts the red karaoke fill 150 ms early while keeping static white-caption intervals and placement unchanged. The owner approved the complete DC357 preview; Admin API release run 49559740128 passed tests, candidate smoke, and blue/green promotion. Feat-17 refreshed DC357/DC336 with the current production image; both samples have owner approval. Broader capacity and retention gates remain. No unsafe-mode or retention configuration changed.
 
 ## Current Position
 
 Phase: Milestone v1.4 complete
 Plan: Feat-03 quick task — interim report in ecosystem planning
-Status: Feat-18 deployed through Admin API release run 49559740128
-Last activity: 2026-12-15 — owner-approved DC357 karaoke timing promoted to production
+Status: Feat-18 deployed through Admin API release run 49559740128; Feat-17 owner review complete; broader capacity/retention gates remain
+Last activity: 2026-12-15 — Feat-17 current-image DC357/DC336 samples reviewed and approved by owner
 
 ## Accumulated Context
 
@@ -136,6 +136,7 @@ Recent decisions affecting current work:
 | 5 | Normalizar destaques excedentes na geração de summary | 2026-11-06 | 121e4c2 | — |
 | 261214-ukl | Feat-15: normalize trailer participant names and sentence casing | 2026-12-14 | c9d6aed | [261214-ukl-feat-15-trailer-transcript-name-and-casing](./quick/261214-ukl-feat-15-trailer-transcript-name-and-casing/) |
 | 261214-vji | Feat-16: prevent overlapping rendered trailer captions | 2026-12-14 | `c99a312` (PR #20); production run `49442690717` | [261214-vji-feat-16-prevent-overlapping-rendered-tra](./quick/261214-vji-feat-16-prevent-overlapping-rendered-tra/) |
+| 261215-vdr | Feat-17: refresh Groq caption review samples against the current production image | 2026-12-15 | Documentation/evidence only; both current-image samples owner-approved; broader capacity/retention gates remain | [Evidence](./quick/261215-vdr-feat-17-refresh-caption-review-samples/SUMMARY.md) |
 
 ### Roadmap Evolution
 
