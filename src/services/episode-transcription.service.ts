@@ -64,9 +64,9 @@ const normalizeTrailerPhrasePunctuation = (text: string): string => text
   .trim();
 
 const normalizeTrailerSentenceCase = (text: string, sentenceStart: boolean): string => {
-  const sentenceNormalized = text.replace(/([.!?…][\"'”’)}\]]*\s+)([\p{Ll}])/gu, (_match, boundary: string, letter: string) =>
+  const sentenceNormalized = text.replace(/([.!?…]["'”’)}\]]*\s+)([\p{Ll}])/gu, (_match, boundary: string, letter: string) =>
     `${boundary}${letter.toLocaleUpperCase("pt-BR")}`);
-  const firstWord = /^(\s*[\"'“‘([{¿¡]*)([\p{L}\p{M}][\p{L}\p{M}'’\-]*)/u.exec(sentenceNormalized);
+  const firstWord = /^(\s*["'“‘([{¿¡]*)([\p{L}\p{M}][\p{L}\p{M}'’-]*)/u.exec(sentenceNormalized);
   if (!firstWord || isTrailerParticipantName(firstWord[2])) return sentenceNormalized;
   const letter = firstWord[2][0];
   const desired = sentenceStart ? letter.toLocaleUpperCase("pt-BR") : letter.toLocaleLowerCase("pt-BR");
@@ -82,7 +82,7 @@ export const normalizeTrailerTranscriptText = (transcript: string): string => {
     const namesFixed = canonicalizeTrailerParticipantNames(segment.text);
     const punctuationFixed = normalizeTrailerPhrasePunctuation(namesFixed);
     const text = normalizeTrailerSentenceCase(punctuationFixed, sentenceStart);
-    sentenceStart = /[.!?…][\"'”’)}\]]*$/u.test(text.trim());
+    sentenceStart = /[.!?…]["'”’)}\]]*$/u.test(text.trim());
     return { start: segment.seconds, text };
   });
   return formatTranscriptSegments(normalized, 0, "milliseconds");
