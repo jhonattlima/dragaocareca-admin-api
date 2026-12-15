@@ -2,7 +2,7 @@ import path from "node:path";
 
 export const TRAILER_RENDER_VISUAL_PROFILE = Object.freeze({
   profileId: "square-reels-karaoke-v2",
-  revision: 5,
+  revision: 6,
   width: 1280,
   height: 1280,
   frameRate: 25,
@@ -249,6 +249,7 @@ export const buildTrailerRenderArgs = (input: TrailerRenderInputs): string[] => 
     "-filter_complex", graph, "-map", "[v]", "-map", "1:a",
     "-c:v", "libx264", "-profile:v", "main", "-level:v", profile.videoLevel,
     "-tag:v", "avc1", "-r", String(profile.frameRate), "-pix_fmt", profile.pixelFormat,
+    "-threads:v", "1",
     "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k",
     "-movflags", "+faststart", "-t", input.durationSeconds.toFixed(3), "-shortest", input.outputPath,
   ];
@@ -260,6 +261,7 @@ export const buildTrailerCaptionRenderArgs = (input: TrailerCaptionRenderInputs)
     "-hide_banner", "-loglevel", "error", "-i", input.inputVideoPath,
     "-vf", filter, "-c:v", "libx264", "-profile:v", "main", "-level:v", TRAILER_RENDER_VISUAL_PROFILE.videoLevel,
     "-tag:v", "avc1", "-r", String(TRAILER_RENDER_VISUAL_PROFILE.frameRate), "-pix_fmt", TRAILER_RENDER_VISUAL_PROFILE.pixelFormat,
+    "-threads:v", "1",
     "-c:a", "copy", "-movflags", "+faststart", input.outputPath,
   ];
 };

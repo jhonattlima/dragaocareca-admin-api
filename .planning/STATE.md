@@ -2,10 +2,10 @@
 gsd_state_version: "1.0"
 milestone: v1.4
 status: Awaiting next milestone
-stopped_at: Feat-22 disk-backed timed-caption render comparison completed
+stopped_at: Feat-23 FFmpeg encoder-thread memory reduction validated locally; API PR/release pending
 last_updated: "2026-12-15T19:45:27.000Z"
 last_activity: 2026-12-15
-last_activity_desc: "Feat-22 confirmed disk-backed output does not reduce serial DC336 render memory-cap saturation"
+last_activity_desc: "Feat-23 reduced isolated serial DC336 render peak to ~478 MiB without swap or memory-limit events"
 state_head: c9d6aedd94d66af1aa21795ece8f5168ee96013e
 milestone_name: Trailer Video Publishing
 current_phase: 18
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-08-21)
 
 **Core value:** Serve the public frontend with stable backend-owned data contracts so page rendering no longer depends on legacy PHP responses or client-side reconstruction rules.
-**Current focus:** Feat-19's 14.56-second DC362 caption sample is approved. Feat-21/22 ran DC336 serially on the exact current image with 1 CPU, 768 MiB RAM, and 1.5 GiB total memory+swap, matching the VPS container. Tmpfs and disk-backed output both produced the approved hash, but reached the memory cap. Feat-22 recorded 12,303 `max` events, zero OOM and 343 MiB peak swap; storage mode did not explain saturation. A read-only VPS snapshot showed 2.5 GiB available host RAM and 234 MiB swap in use; the active API was idle at 90.6 MiB. The blue-green workflow disables candidate workers and stops the previous combined runtime before enabling the new one. This supports serial-only operation, not concurrency or peak-load headroom. Feat-20 cleanup after successful Save is deployed through release run `49620655990`. Unsafe mode and age-retention settings remain unchanged.
+**Current focus:** Feat-23 added `-threads:v 1` to both FFmpeg video encodes (profile revision 6). On the exact current image, isolated serial runs peaked at ~437 MiB for DC362 and ~478 MiB for 84.92-second DC336, with zero swap, memory-limit events, or OOM. The long result passed full decode and had 0.997357 SSIM against the approved output. Typecheck and profile verifier passed. The API change awaits PR CI/release. This does not prove peak-host or concurrent capacity; keep renders serial and leave unsafe-mode/retention settings unchanged. Feat-20 cleanup after successful Save is deployed through release run `49620655990`.
 
 ## Current Position
 
 Phase: Milestone v1.4 complete
 Plan: Feat-03 quick task — interim report in ecosystem planning
 Status: Serial render succeeds at current limits but saturates memory; loaded VPS headroom and age-retention decision remain open
-Last activity: 2026-12-15 — Feat-22 exact-image disk-backed comparison completed; Feat-20 cleanup remains deployed through release run `49620655990`
+Last activity: 2026-12-15 — Feat-23 local encoder-thread memory reduction validated; PR/release pending
 
 ## Accumulated Context
 

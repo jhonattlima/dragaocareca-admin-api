@@ -1,6 +1,6 @@
 # Feat-03 — Groq timed-caption recertification (interim evidence)
 
-**Status: INTERIM — the 45 s, 84.92 s, and 14.56 s samples have owner approval.** The exact current image completed serial 84.92 s renders under the VPS container limits with both tmpfs and disk-backed output, but reached the memory cap in each. Disk-backed output did not explain or reduce cap saturation. Peak-load headroom and age-retention policy remain open. This does not authorize changing production settings.
+**Status: INTERIM — a memory optimization is validated locally and awaits the API release; certification gates remain open.** The deployed image completed serial 84.92 s renders under VPS container limits with both tmpfs and disk-backed output, but reached the memory cap in each. Feat-23 found a single-video-thread setting that materially reduced isolated render memory while preserving output compatibility and near-identical visuals. The setting is not deployed yet. Peak-load/concurrent headroom and age-retention policy remain open. This does not authorize changing production certification settings.
 
 ## Production state
 
@@ -129,3 +129,19 @@ To check whether Feat-21's tmpfs output inflated the memory peak, the same 84.92
 Cgroup memory again peaked at exactly 805,306,368 bytes (768 MiB), with 12,303 `memory.max` events and zero OOM/OOM-kill events. Peak swap was 359,968,768 bytes (~343 MiB). Peak `memory.stat` categories were anon 795,586,560 bytes, file 21,794,816 bytes, shmem 0, and kernel 9,183,232 bytes. Disk-backed output did not lower peak memory; tmpfs was not the cause of cap saturation. The prior Feat-21 swap figure (~25 MiB) was an observed point-in-time value near completion, while this run captured the cgroup peak, so they are not directly comparable as peak-to-peak measurements.
 
 Conclusion: a single render can complete under the configured cap without OOM, but there is still no demonstrated memory margin, production peak-load headroom, or concurrent capacity. Keep rendering serial and leave `TRAILER_CAPTION_UNSAFE_TEST_MODE=true`. No VPS render, production configuration, deployment, database/candidate/media mutation, or cleanup occurred.
+
+## FFmpeg encoder-thread memory reduction — Feat-23 (2026-12-15)
+
+The exact current API image (`ghcr.io/jhonattlima/dragaocareca-admin-api@sha256:763d00b95cfa1cce856a81e4a13fc2f32fdfcc5034b9b718f3fecf261c452d43`) was used for isolated, network-disabled renders with read-only media, one render at a time, 1 CPU, 768 MiB memory, and 1,536 MiB total memory+swap. Output was written to local disk. No VPS render or production state change occurred.
+
+| Sample / option | Cgroup peak | Swap peak | `memory.max` / OOM | Output and validation |
+|---|---:|---:|---:|---|
+| Short approved DC362, baseline | 805,306,368 B (768 MiB) | 242,130,944 B | 2,597 / 0 | 2,651,756 B; approved hash `e3e8aca...`; full decode |
+| Short DC362, filter-complex threads 1 | 805,306,368 B | 274,288,640 B | 1,669 / 0 | Same approved hash |
+| Short DC362, filter threads 1 | 805,306,368 B | 209,440,768 B | 2,207 / 0 | Same approved hash |
+| Short DC362, video encoder threads 1 | 458,317,824 B (~437 MiB) | 0 | 0 / 0 | 2,651,083 B; hash `80a968e...`; full decode |
+| Long approved DC336, video encoder threads 1 | 501,284,864 B (~478 MiB) | 0 | 0 / 0 | 16,777,420 B; hash `d92bf2c...`; full decode |
+
+The long result remained H.264 Main/AAC-LC, 1280×1280, yuv420p, SAR 1:1 and 84.924 s. It is 3,032 bytes (0.02%) smaller than the approved output. SSIM against the approved DC336 render was Y 0.996956, U 0.998014, V 0.998302, overall 0.997357; representative frame comparison was visually indistinguishable. The encoder thread bound is now applied to both waveform and timed-caption encodes in the Feat-23 API branch, with render profile revision 6 and verifier assertions for both builders. API typecheck and `verify:trailer-render-profile` passed locally.
+
+This demonstrates useful memory headroom for one isolated render at tested durations up to 84.92 s. It does not certify host peak-load behavior or concurrent renders. The API change is not deployed until its PR completes CI and its normal release workflow. Keep concurrency at one; `TRAILER_CAPTION_UNSAFE_TEST_MODE=true`, the evidence bundle gate, and unset age-retention policy remain unchanged. The memory optimization alone is not grounds to disable the unsafe override.
