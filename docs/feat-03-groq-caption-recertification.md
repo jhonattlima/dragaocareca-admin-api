@@ -1,6 +1,6 @@
 # Feat-03 — Groq timed-caption recertification (interim evidence)
 
-**Status: INTERIM — the current 45 s and 84.92 s samples have owner approval.** Broader reference-corpus coverage, representative capacity evidence, and retention policy remain open. This does not authorize changing production settings.
+**Status: INTERIM — the 45 s, 84.92 s, and 14.56 s samples have owner approval.** Broader reference-corpus coverage, representative VPS capacity evidence, and retention policy remain open. This does not authorize changing production settings.
 
 ## Production state
 
@@ -63,7 +63,7 @@ The fake-only candidate test confirms the accepted synthetic evidence path, fall
 
 - Expand the reference set if short, typical, and longer samples are required; current owner-reviewed coverage is 45 s and 84.92 s.
 - Feat-19 tested DC357 (45 s) and DC336 (84.92 s) concurrently on the exact current image at 1 CPU and the production Compose memory cap of 768 MiB each. Both completed with valid, byte-identical output hashes, zero OOM, and cgroup memory pegged at 768 MiB. The longer render used about 345 MiB of swap at a late-run observation; the shorter render also saturated memory and used swap. This is proof of completion under this local Docker configuration, not evidence of safe headroom on the VPS or during blue/green overlap. The local Docker Engine defaulted each 768 MiB container to 768 MiB additional swap; the VPS swap policy must be checked before treating this as production-capacity evidence.
-- Human review of current DC357/DC336 real-audio previews is complete; synthetic capacity captions remain separate from human-reviewed transcript references. Feat-19's 14.56-second real-audio sample still awaits owner review.
+- Human review of current DC357/DC336 real-audio previews and Feat-19's 14.56-second DC362 sample is complete; synthetic capacity captions remain separate from human-reviewed transcript references.
 - Produce and install the evidence file and matching runtime image digest only after reference coverage and representative capacity evidence are sufficient.
 - Do not disable the unsafe override or set candidate retention until representative coverage and capacity gates pass and retention safeguards/duration are separately decided.
 
@@ -73,13 +73,13 @@ No deploy was performed. The VPS remained healthy, and no production media or da
 
 The current image was used locally, with read-only input media and network-disabled render containers. Groq transcription for the short sample ran locally against the existing configured API development key; the temporary env file was removed after the request. No production job, database, media, candidate, or setting was changed.
 
-### Short real-audio preview for owner review
+### Short real-audio preview approved by owner
 
 | Artwork label / API record | Source audio SHA-256 | Cover SHA-256 | Output SHA-256 | Duration | Transcript provenance | Validation |
 |---|---:|---|---|---:|---|---|
 | DC346 / API episode 362 | `74fd810e95aa39b65deb396eacef57303f7f8974530b76229c7fd74da717d3fd` | `ac771fd7aad6360f2b11bfa0d3a03cf874f1f7b36309bc1b6e0c67a2fc84c63d` | `e3e8aca356fb2b218a26576162e6ae0416bc13b3e58905b44bcdf08a178cf5d9` | 14.56 s | Groq `whisper-large-v3-turbo`, `groq-verbose-json-word-timestamps/trailer-ms-v2`; 5 phrase segments, 50 timed words | H.264 Main/AAC-LC, 1280×1280, 25 fps, yuv420p, SAR 1:1; full decode passed |
 
-The generated review file is `E:\\Jhonatt\\Downloads\\Feat-19-Caption-Concurrency-2026-12-15\\DC362-short\\captioned.mp4`. The transcript is next to the video as `transcript.json`. The first phrase begins “Pesca de arrasto é quando você quer pegar uma coisa que tá muito no fundo.” The visual/timing judgement remains with the owner.
+The generated review file is `E:\\Jhonatt\\Downloads\\Feat-19-Caption-Concurrency-2026-12-15\\DC362-short\\captioned.mp4`. The transcript is next to the video as `transcript.json`. The first phrase begins “Pesca de arrasto é quando você quer pegar uma coisa que tá muito no fundo.” The owner approved the sample on 2026-12-15.
 
 ### Concurrent capacity run
 
@@ -96,7 +96,7 @@ The pair completed in roughly 318 seconds on this local host. Both jobs reached 
 
 Every **Generate trailer** action snapshots the current cover, trailer audio, and transcript (when present), hashes those sources, and creates or reuses a private candidate identified by a unique candidate ID and version. Editing transcript/source and generating again creates a new candidate; the previously ready candidate stays available while rendering runs. When the newer candidate becomes ready, older unapproved ready/stale/superseded candidates are marked superseded where needed and their private files are queued for immediate cleanup. Candidates can also become `stale` if their source changes before completion. Separately, `TRAILER_CANDIDATE_RETENTION_DAYS` enables age-based cleanup for old `stale`/`superseded` records that have not already been cleaned. Approved candidates and candidates referenced by non-aborted promotion journals are protected. Cleanup rechecks status/references, verifies source/output hashes and the private directory path, and defers files currently in use.
 
-Production currently leaves `TRAILER_CANDIDATE_RETENTION_DAYS` unset, so only the age-based cleanup path is disabled; the normal superseded-candidate cleanup after a newer render succeeds remains active. This work did not run either cleanup path or delete a production candidate. Therefore “old candidates” means earlier generated versions that have become obsolete, not the current preview or an approved trailer. Human review of the short sample and an explicit age-retention period remain open gates.
+Production currently leaves `TRAILER_CANDIDATE_RETENTION_DAYS` unset, so only the age-based cleanup path is disabled; the normal superseded-candidate cleanup after a newer render succeeds remains active. Feat-20 additionally removes unselected candidate files after successful episode Save. This work did not run cleanup or delete a production candidate. Therefore “old candidates” means earlier generated versions that have become obsolete, not the current preview or an approved trailer. Human review is complete; an explicit age-retention period and production capacity evidence remain open gates.
 
 
 ## Refreshed real-audio review samples — Feat-17 (2026-12-15; current production image)

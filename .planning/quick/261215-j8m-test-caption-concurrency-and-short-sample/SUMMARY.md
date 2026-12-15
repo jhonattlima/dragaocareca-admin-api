@@ -1,7 +1,7 @@
 ---
 feature: Feat-19-test-caption-concurrency-and-short-sample
 date: 2026-12-15
-status: awaiting-owner-review
+status: owner-approved
 ---
 
 # Feat-19 — Concurrent caption render and short sample evidence
@@ -31,7 +31,7 @@ Both media files passed full output probing and decode; the hashes match the pre
 - Cover SHA-256 `ac771fd7aad6360f2b11bfa0d3a03cf874f1f7b36309bc1b6e0c67a2fc84c63d`.
 - MP4 SHA-256 `e3e8aca356fb2b218a26576162e6ae0416bc13b3e58905b44bcdf08a178cf5d9`.
 - Groq model `whisper-large-v3-turbo`; contract `groq-verbose-json-word-timestamps/trailer-ms-v2`; 5 transcript phrases and 50 timed words. Full decode passed at H.264 Main/AAC-LC, 1280×1280, 25 fps, yuv420p, SAR 1:1.
-- Transcript and a still at 1 second are alongside the video. Owner review is pending.
+- Transcript and a still at 1 second are alongside the video. The owner approved the sample on 2026-12-15.
 
 ## Candidate lifecycle
 
@@ -39,9 +39,9 @@ Both media files passed full output probing and decode; the hashes match the pre
 
 Production leaves `TRAILER_CANDIDATE_RETENTION_DAYS` unset, so age-based retention is disabled; normal cleanup of superseded files after a successful newer render remains active. This work did not run cleanup or delete candidates.
 
-## Remaining decision
+## Remaining recertification gates
 
-Review the short sample and choose a retention period only if/when automatic cleanup is desired. Before declaring concurrent rendering safe in production, verify VPS swap and run equivalent resource measurement against the actual host constraints. Keep `TRAILER_CAPTION_UNSAFE_TEST_MODE=true` and retention unset for now.
+The short-sample review gate is closed. Before declaring concurrent rendering safe in production, verify VPS swap and run equivalent resource measurement against actual host constraints. Age-retention duration remains a separate owner decision. Keep `TRAILER_CAPTION_UNSAFE_TEST_MODE=true` and retention unset for now.
 
 ## Validation
 

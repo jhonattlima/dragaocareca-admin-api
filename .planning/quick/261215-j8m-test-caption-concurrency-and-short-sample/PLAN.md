@@ -1,7 +1,7 @@
 ---
 feature: Feat-19-test-caption-concurrency-and-short-sample
 date: 2026-12-15
-status: awaiting-owner-review
+status: owner-approved
 ---
 
 # Feat-19 — Test concurrent caption renders and a short review sample
@@ -24,7 +24,7 @@ Use the exact current production image to evaluate two simultaneous, bounded tra
 - Explain the Generate trailer candidate/version lifecycle, cleanup eligibility/protection rules, and actual cleanup invocation points from source.
 - Capture duration, hashes, validation, per-container memory peak/max/OOM counters for two concurrent renders. State limits honestly; no inference of production safety beyond evidence.
 - Render the current-image short sample with synchronized timed captions, provide the Windows path, transcript, source/output hashes, and decode validation.
-- Preserve open gates for owner review of the new sample and remaining retention/capacity decisions.
+- Record the owner's approval of the new sample and preserve the separate retention/capacity gates.
 
 ## Verification
 

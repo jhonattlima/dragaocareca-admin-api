@@ -111,6 +111,7 @@ The backend already owns episode media layout, transcript generation, summary dr
 | Stage New Episode trailer uploads with owner-bound reservations | Immediate browser uploads must not let arbitrary episode IDs write media or expose a file as finalized before Save promotes it | ✓ Good |
 | Use a private-first durable YouTube job before explicit public publishing | Upload completion and provider processing are not a public release; persisted jobs make polling, retry, cancellation, and stale-source protection backend concerns | ✓ Good |
 | Retain local trailer-video versions only after confirmed public YouTube publication succeeds | A failed external publish must never cause the only local recovery copy to be removed | ✓ Good |
+| After successful episode Save, retain only the candidate actually promoted as the canonical trailer and clean unused private candidate files through the durable cleanup queue | Candidate previews are disposable after Save; audit metadata remains durable, and worker/promotion leases must be respected | Feat-20 |
 
 ## Archived Milestones
 
@@ -161,4 +162,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-08-21 after completing milestone v1.4*
+*Last updated: 2026-12-15 after Feat-20 implementation*

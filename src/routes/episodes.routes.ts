@@ -45,7 +45,7 @@ import { checkTrailerVideoDraft, cleanupExpiredTrailerVideoDrafts, consumeTraile
 import { assertPrivateTrailerCandidateRoot, createTrailerCandidateWithTranscript, enqueueTrailerCandidate, getCurrentTrailerCandidateReviewStatus, getTrailerCandidateReviewStatus, getValidatedTrailerCandidatePreviewOutput, retryTrailerCandidateGeneration, StaleTrailerCandidateSourceError } from "../services/trailer-candidate.service";
 import { decideTrailerCandidate } from "../services/trailer-candidate-approval.service";
 import { confirmManualTrailerRetirement, getTrailerReplacementStatus } from "../services/publication-retirement.service";
-import { cleanupTrailerCandidateFiles } from "../services/trailer-candidate-file-cleanup.service";
+import { cleanupTrailerCandidateFiles, cleanupUnusedTrailerCandidatesAfterEpisodeSave } from "../services/trailer-candidate-file-cleanup.service";
 import {
   createYoutubeTrailerJob,
   cleanupYoutubeTrailerVideos,
@@ -1686,6 +1686,11 @@ episodesRouter.post("/", requireAuth, async (req, res, next) => {
       }
       draftForRetry = null;
     }
+    try {
+      await cleanupUnusedTrailerCandidatesAfterEpisodeSave(created.episodeId);
+    } catch (cleanupError) {
+      console.warn("Unused trailer candidate files could not be cleaned after episode save; cleanup will retry later", cleanupError instanceof Error ? cleanupError.message : String(cleanupError));
+    }
     queueCoverMosaicRefresh();
     res.status(201).json({
       ...finalDoc,
@@ -1739,6 +1744,13 @@ episodesRouter.put("/:episodeId", requireAuth, episodeSourceMutationLockMiddlewa
         ? episodeRepository.findByEpisodeId(routeId)
         : episodeRepository.updateMedia(routeId, mediaUpdates)
     );
+    if (finalDoc) {
+      try {
+        await cleanupUnusedTrailerCandidatesAfterEpisodeSave(routeId);
+      } catch (cleanupError) {
+        console.warn("Unused trailer candidate files could not be cleaned after episode save; cleanup will retry later", cleanupError instanceof Error ? cleanupError.message : String(cleanupError));
+      }
+    }
     queueCoverMosaicRefresh();
     res.json({
       ...(finalDoc ?? existing),

@@ -612,10 +612,87 @@ const main = async (): Promise<void> => {
     assert.equal(trailerCandidateRepository.listAttempts(interruptedResult.candidate.candidateId)[0]?.status, "interrupted");
     assert.equal(await fs.promises.access(interruptedPartial).then(() => true).catch(() => false), false, "restart must remove only the known partial file");
 
+    const releaseSaveLease = candidateCleanup.acquireTrailerCandidateFileUse(interruptedCandidate?.candidateId as string);
     const saved = await invoke(router, "/", { body: episodeCreateBody(routeEpisodeId), headers: { "content-type": "application/json" }, params: {} });
     assert.equal(saved.response.statusCode, 201, saved.error instanceof Error ? saved.error.message : "draft-backed save failed");
     assert.equal(episodeRepository.findByEpisodeId(routeEpisodeId)?.isDraft, false);
     assert.equal(episodeRepository.findTrailerVideoDraft(reservation?.draftId)?.state, "consumed", "save must consume API-created owner reservation even if client did not supply draftId");
+    const savedCandidateRows = trailerCandidateRepository.findCurrentByEpisode(routeEpisodeId);
+    assert.equal(savedCandidateRows, null, "successful Save must invalidate every unselected candidate so no prior preview can remain current");
+    assert.ok(manifest.candidates.filter((candidate) => candidate.episodeId === routeEpisodeId).every((candidate) => {
+      const row = trailerCandidateRepository.findById(candidate.candidateId);
+      return row?.status === "superseded";
+    }), "Save should preserve candidate history rows while marking every unselected candidate superseded");
+    assert.equal(trailerCandidateRepository.listFileCleanup(500).some((entry: any) => entry.candidateId === interruptedCandidate?.candidateId), true, "Save cleanup must durably queue candidate files held by an active worker");
+    const leasedDirectory = await candidateService.trailerCandidateStoragePath(interruptedCandidate?.snapshotRelativePath as string);
+    assert.equal(await fs.promises.access(leasedDirectory).then(() => true).catch(() => false), true, "Save cleanup must defer candidate files that are still in use");
+    releaseSaveLease();
+    await candidateCleanup.cleanupTrailerCandidateFiles();
+    for (const candidate of manifest.candidates.filter((entry) => entry.episodeId === routeEpisodeId)) {
+      const candidateDirectory = await candidateService.trailerCandidateStoragePath(candidate.snapshotRelativePath);
+      assert.equal(await fs.promises.access(candidateDirectory).then(() => true).catch(() => false), false, "unused candidate directory must be removed after successful Save");
+    }
+    assert.equal(trailerCandidateRepository.listFileCleanup(500).length, 0, "Save cleanup must drain all inactive candidate cleanup intents");
+    assert.ok(manifest.candidates.filter((candidate) => candidate.episodeId === routeEpisodeId).every((candidate) => trailerCandidateRepository.findById(candidate.candidateId)), "Save cleanup must retain candidate audit rows and hashes");
+
+    const preserveEpisodeId = 987654302;
+    episodeRepository.createDraftEpisode(preserveEpisodeId);
+    manifest.episodes.push({ episodeId: preserveEpisodeId, title: "Synthetic save cleanup selection" });
+    const selectedCandidateId = "90000000-0000-4000-8000-000000000010";
+    const unusedApprovedCandidateId = "90000000-0000-4000-8000-000000000011";
+    const makeSavedCandidate = async (candidateId: string, videoBytes: Buffer) => {
+      const digest = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
+      const sourceCover = Buffer.from(`cover:${candidateId}`);
+      const sourceAudio = Buffer.from(`audio:${candidateId}`);
+      const created = trailerCandidateRepository.createOrReuse({
+        candidateId, episodeId: preserveEpisodeId, draftId: "synthetic-save-draft",
+        sourceFingerprint: digest(Buffer.from(`fingerprint:${candidateId}`)),
+        coverSha256: digest(sourceCover), audioSha256: digest(sourceAudio),
+        profileId: "square-reels-karaoke-v2", profileRevision: 2, snapshotRelativePath: candidateId,
+      });
+      assert.equal(created.candidate.candidateId, candidateId);
+      const candidateDirectory = await candidateService.trailerCandidateStoragePath(candidateId);
+      await fs.promises.mkdir(candidateDirectory, { recursive: true });
+      await fs.promises.writeFile(path.join(candidateDirectory, "cover.jpeg"), sourceCover);
+      await fs.promises.writeFile(path.join(candidateDirectory, "trailer.mp3"), sourceAudio);
+      const outputRelativePath = path.posix.join(candidateId, "candidate.mp4");
+      const outputPath = await candidateService.trailerCandidateStoragePath(outputRelativePath);
+      await fs.promises.writeFile(outputPath, videoBytes);
+      const outputSha256 = digest(videoBytes);
+      getDb().prepare(`UPDATE trailer_candidate_versions SET status = 'ready', output_relative_path = ?,
+        output_sha256 = ?, output_bytes = ?, ready_at = ?, updated_at = ? WHERE candidate_id = ?`)
+        .run(outputRelativePath, outputSha256, videoBytes.length, new Date().toISOString(), new Date().toISOString(), candidateId);
+      return { candidateDirectory, outputSha256, sourceFingerprint: digest(Buffer.from(`fingerprint:${candidateId}`)), version: created.candidate.version };
+    };
+    const selectedFixture = await makeSavedCandidate(selectedCandidateId, Buffer.from("selected-final-video"));
+    const unusedFixture = await makeSavedCandidate(unusedApprovedCandidateId, Buffer.from("older-approved-video"));
+    const unusedDecisionAt = "2026-12-14T12:00:00.000Z";
+    const selectedDecisionAt = "2026-12-15T12:00:00.000Z";
+    getDb().prepare(`INSERT INTO trailer_candidate_decisions (
+      candidate_id, episode_id, decision, expected_source_fingerprint, expected_version, output_sha256, actor_email, decided_at
+    ) VALUES (?, ?, 'approved', ?, 1, ?, ?, ?)`)
+      .run(unusedApprovedCandidateId, preserveEpisodeId, unusedFixture.sourceFingerprint, unusedFixture.outputSha256, "operator@example.test", unusedDecisionAt);
+    const selectedTrailerPath = mediaLayout.getEpisodeMediaFinalPath(preserveEpisodeId, "trailerVideo");
+    await fs.promises.mkdir(path.dirname(selectedTrailerPath), { recursive: true });
+    await fs.promises.writeFile(selectedTrailerPath, "selected-final-video");
+    getDb().prepare("UPDATE episodes SET trailer_video_file_name = ? WHERE episode_id = ?")
+      .run(mediaLayout.getEpisodeMediaRelativePath(preserveEpisodeId, "trailerVideo"), preserveEpisodeId);
+    const insertCommittedJournal = getDb().prepare(`INSERT INTO trailer_promotion_journals (
+      journal_id, episode_id, candidate_id, old_sha256, new_sha256, old_present, phase, created_at, updated_at
+    ) VALUES (?, ?, ?, NULL, ?, 0, 'committed', ?, ?)`);
+    insertCommittedJournal.run("synthetic-old-save-journal", preserveEpisodeId, unusedApprovedCandidateId, unusedFixture.outputSha256, unusedDecisionAt, unusedDecisionAt);
+    insertCommittedJournal.run("synthetic-current-save-journal", preserveEpisodeId, selectedCandidateId, selectedFixture.outputSha256, selectedDecisionAt, selectedDecisionAt);
+    const { trailerPromotionJournalRepository } = await import("../database/repositories/trailer-promotion-journal.repository.js");
+    assert.deepEqual(trailerPromotionJournalRepository.listCommitted().filter((journal) => journal.episodeId === preserveEpisodeId).map((journal) => journal.journalId), ["synthetic-current-save-journal"], "only the latest committed promotion per episode should be reconciled at startup");
+    const { recoverTrailerPromotionJournals } = await import("../services/trailer-candidate-approval.service.js");
+    await recoverTrailerPromotionJournals();
+    const cleanupAfterSelection = await candidateCleanup.cleanupUnusedTrailerCandidatesAfterEpisodeSave(preserveEpisodeId);
+    assert.equal(cleanupAfterSelection.queued, 1, "Save should queue an approved historical candidate that was replaced by the final trailer");
+    assert.equal(trailerCandidateRepository.findById(selectedCandidateId)?.status, "ready", "the candidate matching the final trailer must remain available");
+    assert.equal(trailerCandidateRepository.findById(unusedApprovedCandidateId)?.status, "superseded");
+    assert.equal(getDb().prepare("SELECT decision FROM trailer_candidate_decisions WHERE candidate_id = ?").get(unusedApprovedCandidateId)?.decision, "approved", "candidate decisions remain as audit history after file cleanup");
+    assert.equal(await fs.promises.access(selectedFixture.candidateDirectory).then(() => true).catch(() => false), true, "the final selected candidate directory must be preserved");
+    assert.equal(await fs.promises.access(unusedFixture.candidateDirectory).then(() => true).catch(() => false), false, "an approved candidate that was not saved must be cleaned after promotion history is reconciled");
 
     const finalCoverPath = mediaLayout.getEpisodeMediaFinalPath(routeEpisodeId, "cover");
     const finalTrailerPath = mediaLayout.getEpisodeMediaFinalPath(routeEpisodeId, "trailer");
@@ -650,12 +727,12 @@ const main = async (): Promise<void> => {
     assert.equal(JSON.stringify(failedUploadBody).includes(fixture.root), false, "failure response must redact filesystem paths");
     assert.equal(await fs.promises.readFile(mediaLayout.getEpisodeMediaStagingPath(routeEpisodeId, "cover"), "utf8"), failedUploadBytes.toString(), "failed enqueue must preserve uploaded staging bytes for retry");
 
-    const deletingCandidateDirectory = await candidateService.trailerCandidateStoragePath(interruptedCandidate?.snapshotRelativePath.replace(/[\\/]+$/, "") ?? "");
+    const deletingCandidateDirectory = await candidateService.trailerCandidateStoragePath(savedUploadCandidate?.snapshotRelativePath.replace(/[\\/]+$/, "") ?? "");
     assert.equal(await fs.promises.access(deletingCandidateDirectory).then(() => true).catch(() => false), true);
-    const releaseActiveFiles = candidateCleanup.acquireTrailerCandidateFileUse(interruptedCandidate?.candidateId as string);
+    const releaseActiveFiles = candidateCleanup.acquireTrailerCandidateFileUse(savedUploadCandidateId);
     episodeRepository.delete(routeEpisodeId);
     assert.equal(episodeRepository.findByEpisodeId(routeEpisodeId), null, "episode deletion should remove its record");
-    assert.ok(trailerCandidateRepository.listFileCleanup(500).some((item: any) => item.candidateId === interruptedCandidate?.candidateId), "episode deletion must durably queue its candidate directory before cascading metadata");
+    assert.ok(trailerCandidateRepository.listFileCleanup(500).some((item: any) => item.candidateId === savedUploadCandidateId), "episode deletion must durably queue its candidate directory before cascading metadata");
     const queuedCleanupBeforeFailure = trailerCandidateRepository.listFileCleanup(500);
     assert.ok(queuedCleanupBeforeFailure.length > 0 && queuedCleanupBeforeFailure.every((item: any) => manifest.candidates.some((candidate) => candidate.candidateId === item.candidateId)), "all cleanup intents must be manifest-bound fixture candidates");
     const configuredCandidateRoot = config.media.trailerCandidatesRoot;
@@ -664,7 +741,7 @@ const main = async (): Promise<void> => {
     config.media.trailerCandidatesRoot = configuredCandidateRoot;
     assert.equal(failedCleanup.removed, 0, "invalid private-root proof must fail cleanup closed");
     assert.equal(trailerCandidateRepository.listFileCleanup(500).length, queuedCleanupBeforeFailure.length, "failed candidate cleanup must remain durably queued for retry");
-    const failedCleanupIdentity = queuedCleanupBeforeFailure.find((item: any) => item.candidateId !== interruptedCandidate?.candidateId)?.candidateId;
+    const failedCleanupIdentity = queuedCleanupBeforeFailure.find((item: any) => item.candidateId !== savedUploadCandidateId)?.candidateId;
     assert.ok(failedCleanupIdentity, "at least one non-leased manifest candidate should exercise failed cleanup retry");
     assert.equal(getDb().prepare("SELECT attempts FROM trailer_candidate_file_cleanup WHERE candidate_id = ?").get(failedCleanupIdentity)?.attempts, 1, "failed cleanup records one retryable attempt");
     const deferredCleanup = await candidateCleanup.cleanupTrailerCandidateFiles();
@@ -768,6 +845,9 @@ const main = async (): Promise<void> => {
     assert.equal(await fs.promises.access(approvedRetention.candidateDirectory).then(() => true).catch(() => false), true, "episode deletion must preserve approved candidate artifacts");
     assert.equal(await fs.promises.access(referencedRetention.candidateDirectory).then(() => true).catch(() => false), true, "episode deletion must preserve canonical-referenced candidate artifacts");
     assert.equal(createHash("sha256").update(await fs.promises.readFile(canonicalRetentionPath)).digest("hex"), referencedRetention.outputSha256, "episode deletion cleanup must preserve canonical trailer bytes");
+    episodeRepository.delete(preserveEpisodeId);
+    await candidateCleanup.cleanupTrailerCandidateFiles();
+    assert.equal(episodeRepository.findByEpisodeId(preserveEpisodeId), null, "selected-candidate fixture episode must be removed before fixture cleanup");
     assert.equal(globalThis.fetch, blockedFetch, "all provider requests must remain bound to the throwing network stub");
     assert.equal(blockedFetchCallSites.length, fetchCalls, "every blocked network attempt must be captured by the verifier");
     const databaseRows = captureFixtureRows(getDb);

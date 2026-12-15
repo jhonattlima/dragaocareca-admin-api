@@ -2,10 +2,10 @@
 gsd_state_version: "1.0"
 milestone: v1.4
 status: Awaiting next milestone
-stopped_at: Feat-19 concurrent render evidence complete; short sample awaits owner review
-last_updated: "2026-12-15T14:20:00.000Z"
+stopped_at: Feat-19 short DC362 timed-caption sample owner-approved
+last_updated: "2026-12-15T19:10:00.000Z"
 last_activity: 2026-12-15
-last_activity_desc: "Feat-19 rendered concurrent current-image samples and a short Groq-timed preview; owner review and retention choice remain"
+last_activity_desc: "Owner approved Feat-19 short DC362 sample; Feat-20 cleanup deployed through Admin API release run 49620655990"
 state_head: c9d6aedd94d66af1aa21795ece8f5168ee96013e
 milestone_name: Trailer Video Publishing
 current_phase: 18
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-08-21)
 
 **Core value:** Serve the public frontend with stable backend-owned data contracts so page rendering no longer depends on legacy PHP responses or client-side reconstruction rules.
-**Current focus:** Feat-18 shifts the red karaoke fill 150 ms early while keeping static white-caption intervals and placement unchanged. The owner approved the complete DC357 preview; Admin API release run 49559740128 passed tests, candidate smoke, and blue/green promotion. Feat-17 refreshed DC357/DC336 with the current production image; both samples have owner approval. Feat-19 completed two simultaneous renders at the deployed Compose cap (768 MiB/1 CPU), with no OOM but both containers saturated memory and used swap; a 14.56-second Groq-timed sample awaits owner review. VPS swap/headroom and retention choice remain open. No unsafe-mode or retention configuration changed.
+**Current focus:** Feat-19's 14.56-second DC362 caption sample is approved. Two concurrent local renders at 768 MiB/1 CPU completed without OOM but saturated memory and used swap; VPS headroom and age-retention policy remain open. Feat-20 cleanup after successful episode Save is deployed through release run `49620655990`; the selected candidate and audit history remain protected. Feat-18 and Feat-17 sample approvals remain documented. No unsafe-mode or retention configuration changed.
 
 ## Current Position
 
 Phase: Milestone v1.4 complete
 Plan: Feat-03 quick task — interim report in ecosystem planning
-Status: Feat-18 deployed; Feat-19 concurrent evidence complete; waiting for review of the short sample and a retention decision
-Last activity: 2026-12-15 — Feat-19 current-image concurrency and short-sample evidence generated locally
+Status: Feat-19 sample approved; local concurrent evidence complete; VPS capacity and age-retention decisions remain open
+Last activity: 2026-12-15 — owner approved Feat-19 short DC362 sample; Feat-20 cleanup deployed through release run `49620655990`
 
 ## Accumulated Context
 
@@ -137,7 +137,8 @@ Recent decisions affecting current work:
 | 261214-ukl | Feat-15: normalize trailer participant names and sentence casing | 2026-12-14 | c9d6aed | [261214-ukl-feat-15-trailer-transcript-name-and-casing](./quick/261214-ukl-feat-15-trailer-transcript-name-and-casing/) |
 | 261214-vji | Feat-16: prevent overlapping rendered trailer captions | 2026-12-14 | `c99a312` (PR #20); production run `49442690717` | [261214-vji-feat-16-prevent-overlapping-rendered-tra](./quick/261214-vji-feat-16-prevent-overlapping-rendered-tra/) |
 | 261215-vdr | Feat-17: refresh Groq caption review samples against the current production image | 2026-12-15 | Documentation/evidence only; both current-image samples owner-approved; broader capacity/retention gates remain | [Evidence](./quick/261215-vdr-feat-17-refresh-caption-review-samples/SUMMARY.md) |
-| 261215-j8m | Feat-19: test concurrent timed-caption renders and generate a short current-image sample | 2026-12-15 | API draft PR #25; two renders passed at 768 MiB/1 CPU with cap saturation and swap; DC362 short preview awaits owner review | [Evidence](./quick/261215-j8m-test-caption-concurrency-and-short-sample/SUMMARY.md) |
+| 261215-j8m | Feat-19: test concurrent timed-caption renders and generate a short current-image sample | 2026-12-15 | DC362 short sample approved; local concurrent renders completed with memory saturation and swap, so VPS headroom remains unproven | [Evidence](./quick/261215-j8m-test-caption-concurrency-and-short-sample/SUMMARY.md) |
+| 261215-lgv | Feat-20: clean up unused trailer candidate files after successful episode Save | 2026-12-15 | API PR #26 merged as `f72ceba`; release run `49620655990` passed after retry | [Evidence](./quick/261215-lgv-feat-20-cleanup-unused-trailer-candidates-after-save/SUMMARY.md) |
 
 ### Roadmap Evolution
 
@@ -159,9 +160,9 @@ The application tries Gemini first for episode and trailer speech-to-text, falls
 
 ## Session Continuity
 
-Last session: 2026-12-15
-Stopped at: Feat-19 concurrency evidence complete; waiting for owner review of the short sample and retention choice
-Resume file: .planning/quick/261215-j8m-test-caption-concurrency-and-short-sample/SUMMARY.md
+Last session: 2026-08-11T19:49:14.475Z
+Stopped at: Completed 17-05-PLAN.md
+Resume file: None
 
 ## Performance Metrics
 
