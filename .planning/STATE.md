@@ -2,10 +2,10 @@
 gsd_state_version: "1.0"
 milestone: v1.4
 status: Awaiting next milestone
-stopped_at: Feat-21 serial timed-caption render completed at VPS container limits
+stopped_at: Feat-22 disk-backed timed-caption render comparison completed
 last_updated: "2026-12-15T19:45:27.000Z"
 last_activity: 2026-12-15
-last_activity_desc: "Feat-21 serial DC336 render matched the approved output under VPS container limits but saturated memory; documenting evidence"
+last_activity_desc: "Feat-22 confirmed disk-backed output does not reduce serial DC336 render memory-cap saturation"
 state_head: c9d6aedd94d66af1aa21795ece8f5168ee96013e
 milestone_name: Trailer Video Publishing
 current_phase: 18
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-08-21)
 
 **Core value:** Serve the public frontend with stable backend-owned data contracts so page rendering no longer depends on legacy PHP responses or client-side reconstruction rules.
-**Current focus:** Feat-19's 14.56-second DC362 caption sample is approved. Feat-21 ran DC336 serially on the exact current image with 1 CPU, 768 MiB RAM, and 1.5 GiB total memory+swap, matching the VPS container. The valid output matched the approved hash, but peaked at the memory cap (60,353 `max` events; no OOM). A read-only VPS snapshot showed 2.5 GiB available host RAM and 234 MiB swap in use; the active API was idle at 90.6 MiB. The blue-green workflow disables candidate workers and stops the previous combined runtime before enabling the new one. This supports serial-only operation, not concurrency or peak-load headroom. Feat-20 cleanup after successful Save is deployed through release run `49620655990`. Unsafe mode and age-retention settings remain unchanged.
+**Current focus:** Feat-19's 14.56-second DC362 caption sample is approved. Feat-21/22 ran DC336 serially on the exact current image with 1 CPU, 768 MiB RAM, and 1.5 GiB total memory+swap, matching the VPS container. Tmpfs and disk-backed output both produced the approved hash, but reached the memory cap. Feat-22 recorded 12,303 `max` events, zero OOM and 343 MiB peak swap; storage mode did not explain saturation. A read-only VPS snapshot showed 2.5 GiB available host RAM and 234 MiB swap in use; the active API was idle at 90.6 MiB. The blue-green workflow disables candidate workers and stops the previous combined runtime before enabling the new one. This supports serial-only operation, not concurrency or peak-load headroom. Feat-20 cleanup after successful Save is deployed through release run `49620655990`. Unsafe mode and age-retention settings remain unchanged.
 
 ## Current Position
 
 Phase: Milestone v1.4 complete
 Plan: Feat-03 quick task — interim report in ecosystem planning
 Status: Serial render succeeds at current limits but saturates memory; loaded VPS headroom and age-retention decision remain open
-Last activity: 2026-12-15 — Feat-21 exact-image serial resource-limit run completed; Feat-20 cleanup remains deployed through release run `49620655990`
+Last activity: 2026-12-15 — Feat-22 exact-image disk-backed comparison completed; Feat-20 cleanup remains deployed through release run `49620655990`
 
 ## Accumulated Context
 
@@ -140,6 +140,7 @@ Recent decisions affecting current work:
 | 261215-j8m | Feat-19: test concurrent timed-caption renders and generate a short current-image sample | 2026-12-15 | DC362 short sample approved; local concurrent renders completed with memory saturation and swap, so VPS headroom remains unproven | [Evidence](./quick/261215-j8m-test-caption-concurrency-and-short-sample/SUMMARY.md) |
 | 261215-lgv | Feat-20: clean up unused trailer candidate files after successful episode Save | 2026-12-15 | API PR #26 merged as `f72ceba`; release run `49620655990` passed after retry | [Evidence](./quick/261215-lgv-feat-20-cleanup-unused-trailer-candidates-after-save/SUMMARY.md) |
 | 261215-f21 | Feat-21: measure serial timed-caption render under VPS container limits | 2026-12-15 | DC336 serial render matched approved output but saturated the 768 MiB memory cap; no production state changed | [Evidence](./quick/261215-f21-measure-serial-caption-render-vps-limits/SUMMARY.md) |
+| 261215-f22 | Feat-22: compare disk-backed and tmpfs timed-caption render memory | 2026-12-15 | Disk-backed DC336 render matched approved output but again saturated the 768 MiB cap; tmpfs was not the cause; no production state changed | [Evidence](./quick/261215-f22-compare-disk-backed-caption-memory/SUMMARY.md) |
 
 ### Roadmap Evolution
 
