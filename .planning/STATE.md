@@ -143,7 +143,7 @@ Recent decisions affecting current work:
 | 261215-f22 | Feat-22: compare disk-backed and tmpfs timed-caption render memory | 2026-12-15 | Disk-backed DC336 render matched approved output but again saturated the 768 MiB cap; tmpfs was not the cause; no production state changed | [Evidence](./quick/261215-f22-compare-disk-backed-caption-memory/SUMMARY.md) |
 | 261215-nwd | Feat-23: profile and reduce FFmpeg timed-caption render memory | 2026-12-15 | 1d4a4c3 | [261215-nwd-profile-and-reduce-ffmpeg-caption-memory](./quick/261215-nwd-profile-and-reduce-ffmpeg-caption-memory/) |
 | 261215-vpsc | Feat-24: validate deployed timed-caption render under real VPS host conditions | 2026-12-15 | a0dff45 | [261215-vpsc-validate-caption-render-on-vps](./quick/261215-vpsc-validate-caption-render-on-vps/) |
-| 261215-docc | Feat-25: record API caption capacity coverage and candidate lifecycle boundaries | 2026-12-15 | Pending PR merge | [261215-docc](./quick/261215-docc/) |
+| 261215-docc | Feat-25: record API caption capacity coverage and candidate lifecycle boundaries | 2026-12-15 | PR #31 → `14ee03a` | [261215-docc](./quick/261215-docc/) |
 
 ### Roadmap Evolution
 
