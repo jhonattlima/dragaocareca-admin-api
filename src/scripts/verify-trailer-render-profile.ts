@@ -12,6 +12,31 @@ const assertThrows = (callback: () => unknown, pattern: RegExp): void => {
   assert.throws(callback, pattern);
 };
 
+const parseAssTimeCentiseconds = (value: string): number => {
+  const match = /^(\d+):(\d{2}):(\d{2})\.(\d{2})$/u.exec(value);
+  assert.ok(match, `expected ASS timestamp, received ${value}`);
+  return Number(match[1]) * 360_000 + Number(match[2]) * 6_000 + Number(match[3]) * 100 + Number(match[4]);
+};
+
+const readDialogueIntervals = (ass: string): Array<{ start: number; end: number; line: string }> => ass
+  .split(/\r?\n/u)
+  .filter((line) => line.startsWith("Dialogue:"))
+  .map((line) => {
+    const match = /^Dialogue: \d+,([^,]+),([^,]+),/u.exec(line);
+    assert.ok(match, `expected Dialogue start/end timestamps, received ${line}`);
+    return { start: parseAssTimeCentiseconds(match[1]), end: parseAssTimeCentiseconds(match[2]), line };
+  });
+
+const assertDialogueIntervalsDoNotOverlap = (ass: string, minimumGapCentiseconds: number): void => {
+  const intervals = readDialogueIntervals(ass);
+  for (let index = 1; index < intervals.length; index += 1) {
+    assert.ok(
+      intervals[index - 1].end + minimumGapCentiseconds <= intervals[index].start,
+      `caption events overlap or have too little gap: ${intervals[index - 1].line} | ${intervals[index].line}`,
+    );
+  }
+};
+
 const validEvidence: TrailerRenderEvidence = {
   profile: {
     profileId: "square-reels-karaoke-v2",
@@ -102,6 +127,39 @@ const run = (): void => {
   }] }]);
   assert.ok(wordTimedAss.includes("{\\kf20}Eu {\\k5}{\\kf35}falo {\\k2}{\\kf48}rápido"), "karaoke fill follows individual Groq word onsets and durations");
   assert.equal(wordTimedAss.includes("{\\kf300}Eu falo rápido"), false, "karaoke does not stretch one fill across the full phrase");
+
+  const overlappingPhraseAss = buildTrailerAssCaptions([{ words: [
+    {
+      startSeconds: 0,
+      endSeconds: 1.5,
+      text: "primeira frase",
+      wordTimings: [
+        { startSeconds: 0, endSeconds: 0.65, text: "primeira" },
+        { startSeconds: 0.62, endSeconds: 1.5, text: "frase" },
+      ],
+    },
+    {
+      startSeconds: 1.2,
+      endSeconds: 2,
+      text: "segunda frase",
+      wordTimings: [
+        { startSeconds: 1.2, endSeconds: 1.55, text: "segunda" },
+        { startSeconds: 1.52, endSeconds: 2, text: "frase" },
+      ],
+    },
+  ] }]);
+  assertDialogueIntervalsDoNotOverlap(overlappingPhraseAss, Math.ceil(100 / TRAILER_RENDER_VISUAL_PROFILE.frameRate));
+  assert.equal(readDialogueIntervals(overlappingPhraseAss).length, 2, "both neighboring phrase cards remain visible");
+
+  const longOverlappingPhraseAss = buildTrailerAssCaptions([{ words: [{
+    startSeconds: 0,
+    endSeconds: 2,
+    text: "Uma legenda comprida quebra em cartões de tamanho fixo e horários das palavras podem se cruzar perto da quebra",
+    wordTimings: "Uma legenda comprida quebra em cartões de tamanho fixo e horários das palavras podem se cruzar perto da quebra"
+      .split(/\s+/u)
+      .map((text, index) => ({ startSeconds: index * 0.16, endSeconds: index * 0.16 + 0.2, text })),
+  }] }]);
+  assertDialogueIntervalsDoNotOverlap(longOverlappingPhraseAss, Math.ceil(100 / TRAILER_RENDER_VISUAL_PROFILE.frameRate));
 
   const captionArgs = buildTrailerCaptionRenderArgs({ inputVideoPath: "/fixture/base.mp4", assPath: "/fixture/captions.ass", outputPath: "/fixture/final.mp4" });
   const captionFilter = captionArgs[captionArgs.indexOf("-vf") + 1];
