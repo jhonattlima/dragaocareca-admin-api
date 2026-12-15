@@ -45,6 +45,48 @@ export type TrailerTranscriptionSegment = {
 };
 
 export const GROQ_TRAILER_TRANSCRIPT_CONTRACT = "groq-verbose-json-word-timestamps/trailer-ms-v2" as const;
+const GROQ_TRAILER_TRANSCRIPTION_PROMPT = "Podcast brasileiro Dragão Careca. Nomes dos participantes: Troah, Bron, Galdrim e Tiamat. Escreva esses nomes exatamente assim. Use pontuação natural em português brasileiro e só use maiúscula no início de frases ou em nomes próprios.";
+
+const canonicalizeTrailerParticipantNames = (text: string): string => text
+  .replace(/(?<![\p{L}\p{N}_])(?:troar|troah)(?![\p{L}\p{N}_])/giu, "Troah")
+  .replace(/(?<![\p{L}\p{N}_])(?:brown|bron)(?![\p{L}\p{N}_])/giu, "Bron")
+  .replace(/(?<![\p{L}\p{N}_])galdrim(?![\p{L}\p{N}_])/giu, "Galdrim")
+  .replace(/(?<![\p{L}\p{N}_])tiamat(?![\p{L}\p{N}_])/giu, "Tiamat");
+
+const isTrailerParticipantName = (word: string): boolean =>
+  /^(?:Troah|Bron|Galdrim|Tiamat)$/u.test(word.replace(/[^\p{L}\p{M}]/gu, ""));
+
+const normalizeTrailerPhrasePunctuation = (text: string): string => text
+  .replace(/\s+([,.;:!?])/gu, "$1")
+  .replace(/([,;:!?])(?=[\p{L}\p{N}])/gu, "$1 ")
+  .replace(/([!?])\1+/gu, "$1")
+  .replace(/\s+/gu, " ")
+  .trim();
+
+const normalizeTrailerSentenceCase = (text: string, sentenceStart: boolean): string => {
+  const sentenceNormalized = text.replace(/([.!?…][\"'”’)}\]]*\s+)([\p{Ll}])/gu, (_match, boundary: string, letter: string) =>
+    `${boundary}${letter.toLocaleUpperCase("pt-BR")}`);
+  const firstWord = /^(\s*[\"'“‘([{¿¡]*)([\p{L}\p{M}][\p{L}\p{M}'’\-]*)/u.exec(sentenceNormalized);
+  if (!firstWord || isTrailerParticipantName(firstWord[2])) return sentenceNormalized;
+  const letter = firstWord[2][0];
+  const desired = sentenceStart ? letter.toLocaleUpperCase("pt-BR") : letter.toLocaleLowerCase("pt-BR");
+  return `${firstWord[1]}${desired}${firstWord[2].slice(letter.length)}${sentenceNormalized.slice(firstWord[0].length)}`;
+};
+
+/** Correct known podcast names and segment-boundary casing without changing cue times or word count. */
+export const normalizeTrailerTranscriptText = (transcript: string): string => {
+  const sourceSegments = parseTranscriptTimestamps(transcript);
+  if (!sourceSegments.length) return transcript;
+  let sentenceStart = true;
+  const normalized = sourceSegments.map((segment) => {
+    const namesFixed = canonicalizeTrailerParticipantNames(segment.text);
+    const punctuationFixed = normalizeTrailerPhrasePunctuation(namesFixed);
+    const text = normalizeTrailerSentenceCase(punctuationFixed, sentenceStart);
+    sentenceStart = /[.!?…][\"'”’)}\]]*$/u.test(text.trim());
+    return { start: segment.seconds, text };
+  });
+  return formatTranscriptSegments(normalized, 0, "milliseconds");
+};
 
 const execFileAsync = promisify(execFile);
 const tempRoot = path.resolve(os.tmpdir(), "dragaocareca-episode-transcription");
@@ -459,6 +501,7 @@ const runCloudTranscription = async (
     form.append("language", config.transcription.language);
     form.append("response_format", "verbose_json");
     if (wordTimings) {
+      form.append("prompt", GROQ_TRAILER_TRANSCRIPTION_PROMPT);
       form.append("timestamp_granularities[]", "word");
       form.append("timestamp_granularities[]", "segment");
     }
@@ -626,7 +669,9 @@ export const transcribeTrailerAudioSnapshot = async (
   if (configurationError) throw new Error(configurationError);
   if (requestedProvider === "groq") {
     const wordTimings: Array<{ startSeconds: number; endSeconds: number; text: string }> = [];
-    const text = await serializeSpeech(() => transcribeAudioWithCloudProvider(audioPath, "groq", onProgress, undefined, true, true, wordTimings));
+    const rawText = await serializeSpeech(() => transcribeAudioWithCloudProvider(audioPath, "groq", onProgress, undefined, true, true, wordTimings));
+    const text = normalizeTrailerTranscriptText(rawText);
+    for (const word of wordTimings) word.text = canonicalizeTrailerParticipantNames(word.text);
     return {
       text,
       provider: "groq",
@@ -639,12 +684,13 @@ export const transcribeTrailerAudioSnapshot = async (
   const text = await transcribeAudio(audioPath, onProgress, requestedProvider, (activeProvider) => {
     provider = activeProvider;
   });
+  const normalizedText = normalizeTrailerTranscriptText(text);
   return {
-    text,
+    text: normalizedText,
     provider,
     modelId: config.transcription.geminiModel,
     contractVersion: "gemini-timestamped-text/trailer-ms-v1",
-    segments: await buildTrailerTranscriptionSegments(text, audioPath),
+    segments: await buildTrailerTranscriptionSegments(normalizedText, audioPath),
   };
 };
 
