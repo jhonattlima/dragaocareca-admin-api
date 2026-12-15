@@ -54,7 +54,17 @@ export const trailerPromotionJournalRepository = {
     return (getDb().prepare("SELECT * FROM trailer_promotion_journals WHERE phase NOT IN ('committed', 'aborted') ORDER BY created_at, journal_id").all() as JournalSqlRow[]).map((row) => map(row) as TrailerPromotionJournal);
   },
   listCommitted(): TrailerPromotionJournal[] {
-    return (getDb().prepare("SELECT * FROM trailer_promotion_journals WHERE phase = 'committed' ORDER BY updated_at, journal_id").all() as JournalSqlRow[]).map((row) => map(row) as TrailerPromotionJournal);
+    // A committed journal is an audit record. Only the most recent committed
+    // revision per episode can describe the current canonical trailer; older
+    // revisions must not be replayed after a later save replaced their bytes.
+    return (getDb().prepare(`SELECT current.* FROM trailer_promotion_journals current
+      WHERE current.phase = 'committed' AND NOT EXISTS (
+        SELECT 1 FROM trailer_promotion_journals newer
+        WHERE newer.episode_id = current.episode_id AND newer.phase = 'committed'
+          AND (newer.updated_at > current.updated_at
+            OR (newer.updated_at = current.updated_at AND newer.journal_id > current.journal_id))
+      ) ORDER BY current.episode_id, current.updated_at, current.journal_id`).all() as JournalSqlRow[])
+      .map((row) => map(row) as TrailerPromotionJournal);
   },
   setPhase(journalId: string, phase: TrailerPromotionJournalPhase): TrailerPromotionJournal | null {
     getDb().prepare("UPDATE trailer_promotion_journals SET phase = ?, updated_at = ? WHERE journal_id = ? AND phase NOT IN ('committed', 'aborted')").run(phase, nowIso(), journalId);
