@@ -1,7 +1,7 @@
 ---
 feature: Feat-27-preview-first-caption-certification
-date: 2026-12-15
-status: in-progress
+date: 2026-12-16
+status: complete
 ---
 
 # Feat-27 — Preview-first timed-caption certification

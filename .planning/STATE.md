@@ -2,11 +2,11 @@
 gsd_state_version: "1.0"
 milestone: v1.4
 status: Awaiting next milestone
-stopped_at: Feat-24 deployed-image serial caption render validated on VPS; API/feed healthy and temporary artifacts removed
-last_updated: "2026-12-15T21:05:22.284Z"
+stopped_at: Feat-27 exact-image timed-caption evidence installed; unsafe test override disabled and API/feed healthy
+last_updated: "2026-12-16T00:47:22Z"
 last_activity: 2026-12-15
-last_activity_desc: Feat-25 confirmed the longest of 319 VPS trailer audios is covered by Feat-24's serial render
-state_head: a0dff4536b30ab15b3a264338837d089910fc344
+last_activity_desc: Feat-27 measured exact production image serially, installed evidence, disabled unsafe override, and verified API/feed
+state_head: a4a5534bc0e0068681fadf124775681bbb667c79
 milestone_name: Trailer Video Publishing
 current_phase: 18
 current_phase_name: Episode hashtag authoring
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-08-21)
 
 **Core value:** Serve the public frontend with stable backend-owned data contracts so page rendering no longer depends on legacy PHP responses or client-side reconstruction rules.
-**Current focus:** Feat-23 profile revision 6 is deployed. Feat-24 validated DC336 serially on the VPS at 405,782,528 B (~387 MiB), with zero swap/max/OOM, full decode, and healthy API/feed. Feat-25 inventoried 319 current VPS trailer audios: DC336 (84.924 s) is the longest and is covered by Feat-24; this does not cap future uploads. The owner accepted DC336, DC357, and DC362-short visually and for synchronization; word corrections remain manual in Admin UI. Feat-27 implements that acceptance with provenance, cue-structure, and exact-image serial-capacity checks, without WER thresholds. Promote and measure the exact new image on VPS, install its private evidence bundle, then disable `TRAILER_CAPTION_UNSAFE_TEST_MODE`; until then, production is unchanged and renders stay serial. Post-Save cleanup is implemented; age retention is optional and separate.
+**Current focus:** Feat-27 timed-caption certification is complete in production. The owner accepted DC336, DC357, and DC362-short visually and for synchronization; word corrections remain manual in Admin UI. Exact production image `sha256:dee06486124530f80bd367300f68b73acb146f5cbd954e017c07c9680cff9577` rendered the longest current sample, DC336 (84.924082 s), serially with a 412,459,008 B cgroup peak, zero swap/OOM, full H.264/AAC square-output decode, and healthy API/feed. Private evidence is installed; `TRAILER_CAPTION_UNSAFE_TEST_MODE=false`. Keep caption concurrency at one and age retention unset/separate; longer or unmeasured inputs keep waveform-only fallback.
 
 ## Current Position
 
 Phase: Milestone v1.4 complete
 Plan: Feat-27 preview-first timed-caption certification
-Status: Feat-27 implements qualitative review plus structural and exact-image serial-capacity evidence; CI, image promotion, VPS measurement, and safe override removal remain
-Last activity: 2026-12-15 — Feat-26 recorded owner review of the three current-image caption samples
+Status: Complete — API PR #34 merged, release run 49679602669 promoted, exact-image capacity validated, private evidence accepted, unsafe test override disabled
+Last activity: 2026-12-16 — Feat-27 production evidence installed and runtime flags/API/feed verified
 
 ## Accumulated Context
 
@@ -162,13 +162,13 @@ Recent decisions affecting current work:
 
 ### TD-001: Deploy remote-only transcription
 
-The application tries Gemini first for episode and trailer speech-to-text, falls back to Groq on error, and leaves the transcript available for manual correction if both fail. Local ASR is not used. Timed trailer karaoke now requests Groq word timestamps and preserves them privately across transcript edits; if a candidate lacks word timing, the worker attempts one Groq timing pass and still falls back safely to waveform-only output if unavailable. WhisperX/Wav2Vec calibration and alignment code is retired. Production still has `TRAILER_CAPTION_UNSAFE_TEST_MODE=true`; do not disable it until human-reviewed Groq reference metrics and a Groq-specific fail-closed bundle are accepted, and representative capacity margin is established. The owner's requested post-Save cleanup of unused private candidates is implemented. `TRAILER_CANDIDATE_RETENTION_DAYS` remains unset; age-based cleanup is separate and optional for abandoned candidates.
+The application tries Gemini first for episode and trailer speech-to-text, falls back to Groq on error, and leaves the transcript available for manual correction if both fail. Local ASR is not used. Timed trailer karaoke now requests Groq word timestamps and preserves them privately across transcript edits; if a candidate lacks word timing, the worker attempts one Groq timing pass and still falls back safely to waveform-only output if unavailable. WhisperX/Wav2Vec calibration and alignment code is retired. Production has the Groq preview-review evidence bundle installed at `/var/lib/dragaocareca/trailer-caption-evidence.json`, pinned to the exact active image digest; `TRAILER_CAPTION_UNSAFE_TEST_MODE=false`. The owner-approved review is visual/synchronization only, not lexical ground truth. Current serial capacity is certified through 84.924082 seconds; longer/unmeasured trailers fall back to waveform-only. Keep renders serial. The owner's requested post-Save cleanup of unused private candidates is implemented. `TRAILER_CANDIDATE_RETENTION_DAYS` remains unset; age-based cleanup is separate and optional for abandoned candidates.
 
 ## Session Continuity
 
-Last session: 2026-08-11T19:49:14.475Z
-Stopped at: Completed 17-05-PLAN.md
-Resume file: None
+Last session: 2026-12-16
+Stopped at: Feat-27 production caption evidence activation and health verification
+Resume file: .planning/quick/261215-feat-27-preview-first-caption-certification/SUMMARY.md
 
 ## Performance Metrics
 
