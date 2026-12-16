@@ -1,12 +1,12 @@
-# Feat-03 — Groq timed-caption recertification (interim evidence)
+# Feat-03 — Groq timed-caption recertification
 
-**Status: INTERIM — the memory optimization is deployed and validated in one serial VPS render; certification gates remain open.** Before Feat-23, the deployed image completed serial 84.92 s renders under VPS container limits with both tmpfs and disk-backed output, but reached the memory cap in each. Feat-23 applied a single-video-thread setting, materially reducing isolated render memory while preserving output compatibility and near-identical visuals; Feat-24 validated the deployed image on the VPS. Feat-25 confirmed that DC336 (84.924 s) is the longest of 319 current trailer files and is covered by Feat-24. Peak-load/concurrent headroom and the Groq reference calibration bundle remain open. Age-based retention is separate from the owner's implemented post-Save cleanup. This does not authorize changing production certification settings.
+**Current status: Feat-27 certification is active in production.** The owner approved the visual appearance and synchronization of DC336, DC357, and DC362-short. Exact-image serial capacity has been measured through the current longest trailer, the private evidence bundle is installed, and `TRAILER_CAPTION_UNSAFE_TEST_MODE=false`. Production image, measurements, and rollout checks are recorded in the Feat-27 section at the end of this report. Historical sections below describe the state at the time each earlier Feat-03/17/21–26 task completed; their prior deployment and configuration statements are snapshots, not the current setting.
 
-## Production state
+## Current production state
 
 - The active trailer transcript contract requests Groq word and phrase timestamps (`groq-verbose-json-word-timestamps/trailer-ms-v2`), currently model `whisper-large-v3-turbo`.
-- Production still has `TRAILER_CAPTION_UNSAFE_TEST_MODE=true`; no calibration artifact or runtime image digest has been installed. `TRAILER_CANDIDATE_RETENTION_DAYS` remains unset.
-- No production database row, episode media, trailer candidate, approved trailer, environment value, or retention policy was changed.
+- The private evidence bundle is `/var/lib/dragaocareca/trailer-caption-evidence.json`, pinned to the exact active image digest; `TRAILER_CAPTION_UNSAFE_TEST_MODE=false`. `TRAILER_CANDIDATE_RETENTION_DAYS` remains unset.
+- No database row, episode media, trailer candidate, or approved trailer was modified as part of certification. The production env file was backed up before the three caption-specific settings were updated.
 
 ## Feat-03 implementation on this branch
 
@@ -177,4 +177,14 @@ The owner reviewed DC336, DC357, and DC362-short and accepted their rendered app
 
 The runtime eligibility contract now accepts the review set only when its immutable sample hashes and reviewer/date metadata validate; it separately checks provider/model/contract and audio/transcript provenance, nonempty cues, positive monotonic non-overlapping cue intervals within audio duration, and an approved serial-capacity record for the exact running image. Rendering remains serial. Missing/malformed evidence, a digest mismatch, invalid cues, or a trailer longer than measured capacity produces the validated waveform-only trailer; it never blocks trailer generation or the operator's manual upload path. Transcript editing, staging preview, and explicit YouTube upload remain unchanged.
 
-Rollout is still conditional on validating a newly built immutable API image on the VPS, recording its exact digest and serial render capacity up to 84.924082 seconds, installing the private evidence bundle, and disabling `TRAILER_CAPTION_UNSAFE_TEST_MODE`. Until those steps are complete, production behavior and environment remain unchanged. Age-based candidate retention remains unrelated and unset.
+The exact immutable image has now been validated and activated in production. Its exact-image capacity run and production rollout are recorded below. Age-based candidate retention remains unrelated and unset.
+
+## Exact-image certification and production activation — Feat-27 (2026-12-16)
+
+The owner-approved qualitative review covers DC336 (long), DC357 (medium), and DC362-short. The owner accepted their appearance and synchronization; occasional recognition errors remain manual transcript edits in Admin UI. This is not a word-accuracy or numeric timing claim, and the 411-word annotation sheet is not required.
+
+The exact promoted production image `ghcr.io/jhonattlima/dragaocareca-admin-api@sha256:dee06486124530f80bd367300f68b73acb146f5cbd954e017c07c9680cff9577` was run serially against read-only DC336 audio/cover/transcript inputs in a network-disabled container with 1 CPU, 768 MiB memory, swap disabled, and temporary output storage. It completed waveform rendering, timed-caption rendering, and full MP4 decode with exit 0. Output was H.264 Main/AAC-LC at 1280×1280, SAR 1:1, 84.92 s. The cgroup `memory.peak` was 412,459,008 bytes (about 393 MiB); `memory.swap.peak=0`, `memory.events oom_kill=0`, and Docker reported `OOMKilled=false`. This certifies one serial run through the longest trailer in the current 319-file inventory; it does not certify concurrent rendering or future trailers longer than 84.924082 s.
+
+The evidence bundle was mounted and loaded by the same immutable image, and the Groq timed-caption quality gate returned `eligible_for_preview` with the exact image digest. The private bundle is installed at `/var/lib/dragaocareca/trailer-caption-evidence.json`. Its SHA-256 is `ced6f9749e2982836b3ceffc2e66e311744093d054ddfb28fb9e931d08b8632d`. Production config now sets `TRAILER_CAPTION_EVIDENCE_PATH` to this path, `TRAILER_CAPTION_RUNTIME_IMAGE_DIGEST` to the exact active digest, and `TRAILER_CAPTION_UNSAFE_TEST_MODE=false`. The environment file was backed up before the change. Only the combined Admin API container was recreated; a few requests were refused during startup, then runtime evidence readability and API `/ready` passed, and the feed returned HTTP 200. No database, episode, candidate, or production media was changed.
+
+Keep caption rendering serial. Missing/mismatched evidence and longer-than-measured trailers continue to use the waveform-only fallback, so trailer generation remains available. `TRAILER_CANDIDATE_RETENTION_DAYS` remains unset; no age-based cleanup was introduced.
