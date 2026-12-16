@@ -387,12 +387,11 @@ const processTrailerCandidateInternal = async (
             transcript: transcriptText,
             cues: aligned.words,
             durationSeconds,
-            sourceBytes: snapshot.sourceBytes,
             provider: aligned.provider ?? null,
             modelId: aligned.modelId ?? null,
             contractVersion: aligned.contractVersion ?? null,
             runtimeImageDigest: config.trailerCaptionRuntimeImageDigest,
-            calibration: captionEvidence?.calibration ?? null,
+            review: captionEvidence?.review ?? null,
             capacity: captionEvidence?.capacity ?? null,
           });
           if (quality.eligible) {

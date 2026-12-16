@@ -1,0 +1,36 @@
+{
+  "reviewVersion": "groq-preview-sync-review/v1",
+  "provider": "groq",
+  "modelId": "whisper-large-v3-turbo",
+  "contractVersion": "groq-verbose-json-word-timestamps/trailer-ms-v2",
+  "reviewSetId": "feat-27-owner-reviewed-current-render-profile-2026-12-15",
+  "sampleCount": 3,
+  "scope": "visual_and_synchronization",
+  "samples": [
+    {
+      "sampleId": "DC336-long",
+      "sourceAudioSha256": "2df473e3e575f298a5f4661f54b447fc5ed39eaf65f55c50505cc6281f4eaa8e",
+      "outputVideoSha256": "906d6c63e2b13ee3b4795459148cee7bafe875784401ee568b3e0af8eff2105f",
+      "durationSeconds": 84.924082,
+      "approved": true
+    },
+    {
+      "sampleId": "DC357-medium",
+      "sourceAudioSha256": "9d4c35c81bf265b80786c62837ae571ec852119aa0389c0d57cafe74891cce80",
+      "outputVideoSha256": "6ba1b9212701c1f6fe6e320779cc04789c4ac3ee207c569b22c2f16dc5414226",
+      "durationSeconds": 44.982857,
+      "approved": true
+    },
+    {
+      "sampleId": "DC362-short",
+      "sourceAudioSha256": "74fd810e95aa39b65deb396eacef57303f7f8974530b76229c7fd74da717d3fd",
+      "outputVideoSha256": "e3e8aca356fb2b218a26576162e6ae0416bc13b3e58905b44bcdf08a178cf5d9",
+      "durationSeconds": 14.56,
+      "approved": true
+    }
+  ],
+  "reviewSetSha256": "13aba649fde0b78df2eb80146da5c551de076a7c6eef2b67c91b9f25b1d25907",
+  "reviewer": "podcast-owner",
+  "reviewedAt": "2026-12-15",
+  "approved": true
+}

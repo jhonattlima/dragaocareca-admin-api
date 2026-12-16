@@ -25,13 +25,13 @@ progress:
 See: .planning/PROJECT.md (updated 2026-08-21)
 
 **Core value:** Serve the public frontend with stable backend-owned data contracts so page rendering no longer depends on legacy PHP responses or client-side reconstruction rules.
-**Current focus:** Feat-23 profile revision 6 is deployed. Feat-24 validated DC336 serially on the VPS at 405,782,528 B (~387 MiB), with zero swap/max/OOM, full decode, and healthy API/feed. Feat-25 inventoried 319 current VPS trailer audios: DC336 (84.924 s) is the longest and is covered by Feat-24; this does not cap future uploads. On 2026-12-15, the owner accepted the visual/sync quality of DC336, DC357, and DC362-short; occasional word fixes remain manual in Admin UI. This is qualitative review, not word-level ground truth or numeric timing calibration. Keep renders serial and `TRAILER_CAPTION_UNSAFE_TEST_MODE=true` while the evidence contract is reconciled with this preview-and-manual-edit workflow. Post-Save unused-candidate cleanup is implemented; age-based retention is optional and separate.
+**Current focus:** Feat-23 profile revision 6 is deployed. Feat-24 validated DC336 serially on the VPS at 405,782,528 B (~387 MiB), with zero swap/max/OOM, full decode, and healthy API/feed. Feat-25 inventoried 319 current VPS trailer audios: DC336 (84.924 s) is the longest and is covered by Feat-24; this does not cap future uploads. The owner accepted DC336, DC357, and DC362-short visually and for synchronization; word corrections remain manual in Admin UI. Feat-27 implements that acceptance with provenance, cue-structure, and exact-image serial-capacity checks, without WER thresholds. Promote and measure the exact new image on VPS, install its private evidence bundle, then disable `TRAILER_CAPTION_UNSAFE_TEST_MODE`; until then, production is unchanged and renders stay serial. Post-Save cleanup is implemented; age retention is optional and separate.
 
 ## Current Position
 
 Phase: Milestone v1.4 complete
-Plan: Feat-03 quick task — interim report in ecosystem planning
-Status: Three current-image samples have qualitative owner acceptance; numeric calibration contract and peak/concurrency capacity gates remain open
+Plan: Feat-27 preview-first timed-caption certification
+Status: Feat-27 implements qualitative review plus structural and exact-image serial-capacity evidence; CI, image promotion, VPS measurement, and safe override removal remain
 Last activity: 2026-12-15 — Feat-26 recorded owner review of the three current-image caption samples
 
 ## Accumulated Context

@@ -136,10 +136,8 @@ This video is distinct from the existing audio `trailer` artifact. Use the prote
 
 ## AI Trailer Render Profile
 
-The API-owned default profile for future generated trailer candidates is
-`square-reels-karaoke-v2`. It is intentionally not a generation endpoint or an
-enablement flag: the private candidate workflow remains gated by the ecosystem
-v0.7 phases. The fixture runner and future candidate renderer must consume
+The API-owned default profile for generated trailer candidates is
+`square-reels-karaoke-v2`. The candidate worker consumes
 `TRAILER_RENDER_VISUAL_PROFILE` and its fixed FFmpeg argument builders rather
 than defining a second visual profile.
 
@@ -162,6 +160,16 @@ private fixture render with `npm run build` and
 fixture root. The script validates square
 dimensions, codec tags, sample aspect ratio, duration, and full decode. It does
 not mutate canonical episode media or publish to any destination.
+
+Timed-caption eligibility requires the current Groq contract, matching audio
+and transcript provenance, structurally valid cue intervals, an approved
+visual/synchronization sample set, and a matching runtime-image capacity
+record. The owner can correct occasional word-recognition errors in the Admin
+UI transcript and inspect the staged preview before explicitly uploading to
+YouTube. Visual review does not establish a numeric word-error or timing-error
+threshold. If evidence is missing, the image differs, a cue is invalid, or the
+trailer exceeds measured serial capacity, generation still succeeds with the
+validated waveform-only output.
 
 ### Trailer title and hashtags
 
