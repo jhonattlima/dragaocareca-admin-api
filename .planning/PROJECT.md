@@ -7,10 +7,10 @@ An admin and public API service for Dragao Careca. It manages podcast episodes, 
 ## Current State
 
 - Latest shipped milestone: **v1.4 Trailer Video Publishing** on 2026-08-21
-- Current milestone: None — ready to plan the next cycle
+- Current milestone: **v1.5 Episode Video in RSS** — Feat-28 API phase 19 implemented; release pending review and deployment
 - Save Episode writes embedded MP3 metadata and the uploaded JPEG front cover, using `EPISODE_AUDIO_ALBUM` (Season 4), the release date and sorted participants/guests; encoded audio and speech checkpoints survive tag-only edits.
 - Episode and trailer transcript jobs use the configured remote-provider flow; episode transcription persists content-bound checkpoints and resumes after quota waits/restarts. Timed trailer karaoke uses Groq word timestamps, with a private audio-bound sidecar retained across transcript edits. WhisperX alignment has been removed.
-- Next planning step: define the next milestone with `$gsd-new-milestone`.
+- Current package: Feat-28 — add optional full-episode MP4 staging, save-time promotion, and Podcasting 2.0 RSS alternate enclosure. Preserve the primary MP3 enclosure and legacy snapshot fields. See root phase 35 for the cross-repository integration contract.
 
 ## Core Value
 
@@ -61,7 +61,7 @@ Serve the public frontend with stable backend-owned data contracts so page rende
 
 ### Active
 
-- None. Define the next milestone before adding new active requirements.
+- v1.5 Episode Video in RSS — API-owned upload, staging, nullable persistence, rollback-safe Save promotion, canonical media delivery, and Podcasting 2.0 `alternateEnclosure`. Requirements VID-API-01–05 and VID-FEED-01–03 are tracked centrally in the ecosystem repository.
 
 ### Out of Scope
 

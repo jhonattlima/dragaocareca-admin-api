@@ -134,6 +134,14 @@ Use authenticated `POST /v1/episodes/:episodeId/trailer-video` with one `multipa
 
 This video is distinct from the existing audio `trailer` artifact. Use the protected artifact-job selector `trailer-video` to archive only the canonical final `trailer.mp4`. Replacements are allowed; after a replacement, `trailerVideoSyncStatus` can be `manual-sync-required`, which means an administrator must explicitly re-sync the final video publication. Uploading never calls YouTube.
 
+## Optional Full-Episode Video
+
+Use authenticated `POST /v1/episodes/:episodeId/episode-video` with a multipart `file` field to stage an optional full-episode MP4. The file remains private in staging until the episode is created or updated with Save; only then is it promoted under a server-generated unique filename and exposed through `/media`. Replacing a saved video keeps the old canonical file until the database commit succeeds. `DELETE /v1/episodes/:episodeId/episode-video/staging` discards only the pending upload.
+
+`EPISODE_VIDEO_MAX_BYTES` controls the streaming upload limit and defaults to `2147483648` bytes (2 GiB). The RSS keeps the MP3 as its primary `<enclosure>` and adds `podcast:alternateEnclosure` only for a saved, existing MP4. This tag advertises the alternate asset; it does not guarantee playback support in every podcast app.
+
+Production preflight on 2026-12-19 reported `11G` available on `/` (`df -h`). At the 2 GiB configured ceiling, a max-size replacement can temporarily need up to roughly 6 GiB (old file, staged file, and promoted candidate) before cleanup. Recheck free space and the configured ceiling immediately before deployment; do not infer current capacity from this dated snapshot.
+
 ## AI Trailer Render Profile
 
 The API-owned default profile for generated trailer candidates is

@@ -32,6 +32,14 @@ export const parseTrailerVideoMaxBytes = (value: string | undefined): number => 
   return parsed;
 };
 
+export const parseEpisodeVideoMaxBytes = (value: string | undefined): number => {
+  if (value === undefined || value === "") return 2 * 1024 * 1024 * 1024;
+  if (!/^\d+$/.test(value)) throw new Error("EPISODE_VIDEO_MAX_BYTES must be a positive integer");
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) throw new Error("EPISODE_VIDEO_MAX_BYTES must be a positive integer");
+  return parsed;
+};
+
 const boundedPositiveInteger = (value: string | undefined, defaultValue: number, name: string, maximum: number): number => {
   if (value === undefined || value === "") return defaultValue;
   if (!/^\d+$/.test(value)) throw new Error(`${name} must be a positive integer`);
@@ -409,6 +417,7 @@ export const config = {
   },
   media: {
     trailerVideoMaxBytes: parseTrailerVideoMaxBytes(process.env.EPISODE_TRAILER_VIDEO_MAX_BYTES),
+    episodeVideoMaxBytes: parseEpisodeVideoMaxBytes(process.env.EPISODE_VIDEO_MAX_BYTES),
     storageRoot: configuredMediaStorageRoot,
     trailerCandidatesRoot: configuredTrailerCandidatesRoot,
     backupRoot:

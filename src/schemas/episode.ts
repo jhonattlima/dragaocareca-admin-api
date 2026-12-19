@@ -59,6 +59,8 @@ export const episodeSchema = z.object({
   coverLowFileName: z.string().optional(),
   trailerFileName: z.string().optional(),
   trailerVideoFileName: z.string().optional(),
+  episodeVideoFileName: z.string().optional(),
+  episodeVideoBytes: z.coerce.number().int().nonnegative().optional(),
   trailerVideoSyncStatus: trailerVideoSyncStatusSchema.optional(),
   youtube: z.string().optional(),
   spotifyId: z.string().optional(),
