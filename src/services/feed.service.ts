@@ -1,4 +1,6 @@
 import { create } from "xmlbuilder2";
+import fs from "node:fs";
+import path from "node:path";
 import { config } from "../config/env";
 import type { EpisodeRow } from "../database/repositories/episode.repository";
 
@@ -43,6 +45,26 @@ const imageUrl = (coverFileName: string | undefined, episodeId: number): string 
     return `${canonicalBase.replace(/\/episodes\/?$/u, "").replace(/\/+$/u, "")}/episodes/${episodeId}/cover.jpeg`;
   }
   return `${canonicalBase}${coverFileName ?? `episode_${episodeId}.jpeg`}`;
+};
+
+const episodeVideoSource = (episode: Pick<EpisodeRow, "episodeId" | "episodeVideoFileName">): { uri: string; length: number } | null => {
+  const relativeName = episode.episodeVideoFileName;
+  if (!relativeName || !relativeName.toLowerCase().endsWith(".mp4")) return null;
+  const mediaRoot = path.resolve(config.media.storageRoot);
+  const filePath = path.resolve(mediaRoot, relativeName);
+  const relative = path.relative(mediaRoot, filePath);
+  const expectedPrefix = path.join("episodes", String(episode.episodeId)) + path.sep;
+  if (!relative.startsWith(expectedPrefix)) return null;
+  try {
+    const stats = fs.statSync(filePath);
+    if (!stats.isFile() || stats.size <= 0) return null;
+    const configuredBase = config.feed.audioBase.replace(/\/files(?=\/|$)/u, "/media");
+    const mediaBase = configuredBase.replace(/\/episodes\/?$/u, "").replace(/\/+$/u, "");
+    const encodedRelative = relative.split(path.sep).map((part) => encodeURIComponent(part)).join("/");
+    return { uri: `${mediaBase}/${encodedRelative}`, length: stats.size };
+  } catch {
+    return null;
+  }
 };
 
 const AUTHOR_CONTACTS: Record<string, { character: string; links: Array<[string, string]> }> = {
@@ -201,6 +223,7 @@ export const buildFeedXml = (episodes: EpisodeRow[]): string => {
       version: "2.0",
       "xmlns:atom": "http://www.w3.org/2005/Atom",
       "xmlns:itunes": "http://www.itunes.com/dtds/podcast-1.0.dtd",
+      "xmlns:podcast": "https://podcastindex.org/namespace/1.0",
     })
     .ele("channel");
 
@@ -260,6 +283,11 @@ export const buildFeedXml = (episodes: EpisodeRow[]): string => {
     if (ep.xmlSnapshot) {
       try {
         const legacyItem = create(legacyItemXml(normalizeLegacySnapshotMedia(ep.xmlSnapshot, ep.episodeId))).root();
+        const video = episodeVideoSource(ep);
+        if (video) {
+          legacyItem.ele("podcast:alternateEnclosure", { type: "video/mp4", length: String(video.length) })
+            .ele("podcast:source", { uri: video.uri }).up().up();
+        }
         root.import(legacyItem);
         continue;
       } catch {
@@ -286,6 +314,11 @@ export const buildFeedXml = (episodes: EpisodeRow[]): string => {
       type: "audio/mpeg",
       length: String(ep.bytes ?? 0),
     }).up();
+    const video = episodeVideoSource(ep);
+    if (video) {
+      item.ele("podcast:alternateEnclosure", { type: "video/mp4", length: String(video.length) })
+        .ele("podcast:source", { uri: video.uri }).up().up();
+    }
     item.up();
   }
 

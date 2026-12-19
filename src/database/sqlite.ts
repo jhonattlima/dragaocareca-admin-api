@@ -23,6 +23,8 @@ export type EpisodeRecord = {
   coverLowFileName?: string | null;
   trailerFileName?: string | null;
   trailerVideoFileName?: string | null;
+  episodeVideoFileName?: string | null;
+  episodeVideoBytes?: number | null;
   trailerVideoSyncStatus?: "unpublished" | "manual-sync-required" | "synced";
   youtube?: string | null;
   spotifyId?: string | null;
@@ -113,6 +115,8 @@ CREATE TABLE IF NOT EXISTS episodes (
   cover_low_file_name TEXT,
   trailer_file_name TEXT,
   trailer_video_file_name TEXT,
+  episode_video_file_name TEXT,
+  episode_video_bytes INTEGER,
   trailer_video_sync_status TEXT NOT NULL DEFAULT 'unpublished' CHECK (trailer_video_sync_status IN ('unpublished', 'manual-sync-required', 'synced')),
   youtube TEXT,
   spotify_id TEXT,
@@ -599,6 +603,7 @@ export const getDb = (): DatabaseSync => {
     ensureEpisodeTranscriptColumns(db);
     ensureEpisodeDraftColumn(db);
     ensureEpisodeTrailerVideoColumns(db);
+    ensureEpisodeVideoColumn(db);
     ensureArtifactJobColumns(db);
     ensureEpisodeTrailerVideoDraftTable(db);
     ensureYoutubeTrailerJobColumns(db);
@@ -883,6 +888,16 @@ const ensureEpisodeTrailerVideoColumns = (database: DatabaseSync): void => {
   }
   if (!columnNames.has("trailer_video_sync_status")) {
     database.exec("ALTER TABLE episodes ADD COLUMN trailer_video_sync_status TEXT NOT NULL DEFAULT 'unpublished';");
+  }
+};
+
+const ensureEpisodeVideoColumn = (database: DatabaseSync): void => {
+  const columns = database.prepare("PRAGMA table_info(episodes)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "episode_video_file_name")) {
+    database.exec("ALTER TABLE episodes ADD COLUMN episode_video_file_name TEXT;");
+  }
+  if (!columns.some((column) => column.name === "episode_video_bytes")) {
+    database.exec("ALTER TABLE episodes ADD COLUMN episode_video_bytes INTEGER;");
   }
 };
 

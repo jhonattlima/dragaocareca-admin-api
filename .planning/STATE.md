@@ -1,21 +1,21 @@
 ---
 gsd_state_version: "1.0"
-milestone: v1.4
-status: Awaiting next milestone
-stopped_at: Feat-27 exact-image timed-caption evidence installed; unsafe test override disabled and API/feed healthy
-last_updated: "2026-12-16T00:47:22Z"
-last_activity: 2026-12-15
-last_activity_desc: Feat-27 measured exact production image serially, installed evidence, disabled unsafe override, and verified API/feed
+milestone: v1.5
+status: Phase 35 implemented; Phase 36 release gate pending
+stopped_at: Phase 19 code/build complete; PR and production release remain pending
+last_updated: "2026-12-19T13:20:00Z"
+last_activity: 2026-12-19
+last_activity_desc: Implemented optional MP4 staging, Save-time promotion, and RSS alternate enclosure; API build passed
 state_head: a4a5534bc0e0068681fadf124775681bbb667c79
-milestone_name: Trailer Video Publishing
-current_phase: 18
-current_phase_name: Episode hashtag authoring
-current_plan: 4
+milestone_name: Episode Video in RSS
+current_phase: 19
+current_phase_name: Episode video upload and RSS alternate enclosure
+current_plan: 1
 progress:
-  total_phases: 0
-  completed_phases: 0
-  total_plans: 0
-  completed_plans: 0
+  total_phases: 1
+  completed_phases: 1
+  total_plans: 1
+  completed_plans: 1
 ---
 
 # Project State
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-08-21)
 
 **Core value:** Serve the public frontend with stable backend-owned data contracts so page rendering no longer depends on legacy PHP responses or client-side reconstruction rules.
-**Current focus:** Feat-27 timed-caption certification is complete in production. The owner accepted DC336, DC357, and DC362-short visually and for synchronization; word corrections remain manual in Admin UI. Exact production image `sha256:dee06486124530f80bd367300f68b73acb146f5cbd954e017c07c9680cff9577` rendered the longest current sample, DC336 (84.924082 s), serially with a 412,459,008 B cgroup peak, zero swap/OOM, full H.264/AAC square-output decode, and healthy API/feed. Private evidence is installed; `TRAILER_CAPTION_UNSAFE_TEST_MODE=false`. Keep caption concurrency at one and age retention unset/separate; longer or unmeasured inputs keep waveform-only fallback.
+**Current focus:** Feat-28 Phase 19 implements optional full-episode video staging, save-time promotion, and a Podcasting 2.0 alternate enclosure. The existing MP3 remains primary; compatibility research distinguishes tag declarations from direct MP4/HLS playback.
 
 ## Current Position
 
-Phase: Milestone v1.4 complete
-Plan: Feat-27 preview-first timed-caption certification
-Status: Complete — API PR #34 merged, release run 49679602669 promoted, exact-image capacity validated, private evidence accepted, unsafe test override disabled
-Last activity: 2026-12-16 — Feat-27 production evidence installed and runtime flags/API/feed verified
+Phase: 19 — Episode video upload and RSS alternate enclosure
+Plan: 19-01 implemented
+Status: Code and non-test build complete; PR/release preparation pending
+Last activity: 2026-12-19 — optional full-episode MP4, safe Save promotion, and feed serialization implemented
 
 ## Accumulated Context
 
@@ -216,3 +216,12 @@ Creation-only Guild migration and eight read endpoints implemented locally; see 
 Production update 2026-11-24: foundation deployed at `ad8a7f9`, schema applied after rehearsal and backup. All 29 previous tables/16,234 rows confirmed unchanged; new business tables empty; API healthy and public/admin boundary checked. Initial member auth, gameplay/rewards and legacy data import remain pending. See `docs/features/guild-foundation.md` for rollout/recovery evidence.
 
 Guild v0.9 cross-repository work is tracked centrally; see [GUILD-V09.md](GUILD-V09.md) for this backend's current ownership and verification. Do not confuse the completed podcast milestone above with the full Guild migration.
+
+
+### Feat-28 release notes
+
+- API accepts an optional MP4 in private staging, promotes only during Save, retains prior media on failed replacement, and appends Podcasting 2.0 alternate enclosure for existing canonical media.
+- Admin UI adds file selection/drop, progress, pending/saved previews, size and filename states, and reset cleanup.
+- API `npm run build` and UI `npm run build` passed; UI emits existing budget warnings. No test suites were run.
+- Read-only VPS preflight (2026-12-19): 11G available on root filesystem. Recheck before deployment; code default upload limit is 2 GiB.
+- Manual end-to-end desktop verification remains blocked until API is merged/deployed.

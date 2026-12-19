@@ -84,6 +84,15 @@ export const getEpisodeMediaFinalPath = (episodeId: number, kind: EpisodeMediaKi
 export const getEpisodeMediaStagingPath = (episodeId: number, kind: PersistedEpisodeMediaKind): string =>
   path.join(getEpisodeMediaStagingDirectory(episodeId), kindFileName(episodeId, kind));
 
+export const getEpisodeVideoStagingPath = (episodeId: number): string =>
+  path.join(getEpisodeMediaStagingDirectory(episodeId), "episode_video.mp4");
+
+export const getEpisodeVideoFinalPath = (episodeId: number, fileName: string): string =>
+  path.resolve(getEpisodeMediaDirectory(episodeId), path.basename(fileName));
+
+export const getEpisodeVideoRelativePath = (episodeId: number, fileName: string): string =>
+  path.posix.join("episodes", String(episodeId), path.basename(fileName));
+
 export const cleanupEpisodeMediaStaging = async (episodeId: number): Promise<void> => {
   await fs.promises.rm(getEpisodeMediaStagingDirectory(episodeId), { recursive: true, force: true });
 };

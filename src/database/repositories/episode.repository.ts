@@ -50,6 +50,8 @@ type SqliteEpisodeRow = {
   cover_low_file_name: string | null;
   trailer_file_name: string | null;
   trailer_video_file_name: string | null;
+  episode_video_file_name: string | null;
+  episode_video_bytes: number | null;
   trailer_video_sync_status: TrailerVideoSyncStatus;
   youtube: string | null;
   spotify_id: string | null;
@@ -410,6 +412,8 @@ const mapRow = (row: SqliteEpisodeRow): EpisodeRow => ({
   coverLowFileName: row.cover_low_file_name ?? undefined,
   trailerFileName: row.trailer_file_name ?? undefined,
   trailerVideoFileName: row.trailer_video_file_name ?? undefined,
+  episodeVideoFileName: row.episode_video_file_name ?? undefined,
+  episodeVideoBytes: row.episode_video_bytes ?? undefined,
   trailerVideoSyncStatus: row.trailer_video_sync_status,
   youtube: row.youtube ?? undefined,
   spotifyId: row.spotify_id ?? undefined,
@@ -454,14 +458,14 @@ const baseInsert = `
 INSERT INTO episodes (
   episode_id, is_draft, title, summary, episode_number, episode_type, pub_date, duration, bytes, explicit,
   authors_json, guests_json, tags_json, citations_json, file_name, cover_file_name, cover_low_file_name,
-  trailer_file_name, trailer_video_file_name, trailer_video_sync_status, youtube, spotify_id, xml_snapshot, music_credits_json, cover_credits_json, instagram_caption_mentions_json, instagram_hashtags_json,
+  trailer_file_name, trailer_video_file_name, episode_video_file_name, episode_video_bytes, trailer_video_sync_status, youtube, spotify_id, xml_snapshot, music_credits_json, cover_credits_json, instagram_caption_mentions_json, instagram_hashtags_json,
   transcript_file_name, transcript_status, transcript_updated_at, transcript_error,
   launch_notification_state, launch_notification_queued_at, launch_notification_sent_at, launch_notification_error,
   created_at, updated_at
 ) VALUES (
   @episodeId, @isDraft, @title, @summary, @episodeNumber, @episodeType, @pubDate, @duration, @bytes, @explicit,
   @authorsJson, @guestsJson, @tagsJson, @citationsJson, @fileName, @coverFileName, @coverLowFileName,
-  @trailerFileName, @trailerVideoFileName, @trailerVideoSyncStatus, @youtube, @spotifyId, @xmlSnapshot, @musicCreditsJson, @coverCreditsJson, @instagramCaptionMentionsJson, @instagramHashtagsJson,
+  @trailerFileName, @trailerVideoFileName, @episodeVideoFileName, @episodeVideoBytes, @trailerVideoSyncStatus, @youtube, @spotifyId, @xmlSnapshot, @musicCreditsJson, @coverCreditsJson, @instagramCaptionMentionsJson, @instagramHashtagsJson,
   @transcriptFileName, @transcriptStatus, @transcriptUpdatedAt, @transcriptError,
   @launchNotificationState, @launchNotificationQueuedAt, @launchNotificationSentAt, @launchNotificationError,
   @createdAt, @updatedAt
@@ -750,6 +754,9 @@ export const episodeRepository = {
       coverLowFileName: input.coverLowFileName ?? null,
       trailerFileName: input.trailerFileName ?? null,
       trailerVideoFileName: null,
+      // The persisted pointer is set only by the server-side Save promotion.
+      episodeVideoFileName: null,
+      episodeVideoBytes: null,
       trailerVideoSyncStatus: "unpublished",
       youtube: input.youtube ?? null,
       spotifyId: input.spotifyId ?? null,
@@ -811,6 +818,8 @@ export const episodeRepository = {
         cover_low_file_name = @coverLowFileName,
         trailer_file_name = @trailerFileName,
         trailer_video_file_name = @trailerVideoFileName,
+        episode_video_file_name = @episodeVideoFileName,
+        episode_video_bytes = @episodeVideoBytes,
         trailer_video_sync_status = @trailerVideoSyncStatus,
         youtube = @youtube,
         spotify_id = @spotifyId,
@@ -844,6 +853,8 @@ export const episodeRepository = {
       coverLowFileName: input.coverLowFileName ?? null,
       trailerFileName: input.trailerFileName ?? null,
       trailerVideoFileName: existing.trailerVideoFileName ?? null,
+      episodeVideoFileName: existing.episodeVideoFileName ?? null,
+      episodeVideoBytes: existing.episodeVideoBytes ?? null,
       trailerVideoSyncStatus: existing.trailerVideoSyncStatus ?? "unpublished",
       youtube: input.youtube ?? null,
       spotifyId: input.spotifyId ?? null,
@@ -885,9 +896,10 @@ export const episodeRepository = {
   },
   updateMedia(
     episodeId: number,
-    patch: Partial<Record<"fileName" | "trailerFileName" | "coverFileName" | "coverLowFileName" | "trailerVideoFileName", string | null>> & {
+    patch: Partial<Record<"fileName" | "trailerFileName" | "coverFileName" | "coverLowFileName" | "trailerVideoFileName" | "episodeVideoFileName", string | null>> & {
       duration?: string;
       bytes?: number;
+      episodeVideoBytes?: number | null;
       trailerVideoSyncStatus?: TrailerVideoSyncStatus;
     }
   ): EpisodeRow | null {
@@ -908,6 +920,10 @@ export const episodeRepository = {
             ? "trailer_file_name"
             : key === "trailerVideoFileName"
               ? "trailer_video_file_name"
+                : key === "episodeVideoFileName"
+                  ? "episode_video_file_name"
+                : key === "episodeVideoBytes"
+                  ? "episode_video_bytes"
               : key === "trailerVideoSyncStatus"
                 ? "trailer_video_sync_status"
                 : key === "duration"

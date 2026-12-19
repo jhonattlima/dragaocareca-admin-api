@@ -146,6 +146,8 @@ export const swaggerSpec = swaggerJsdoc({
             coverLowFileName: { type: "string" },
             trailerFileName: { type: "string" },
             trailerVideoFileName: { type: "string", description: "Server-derived final trailer-video reference, always episodes/{episodeId}/trailer.mp4 when present." },
+            episodeVideoFileName: { type: "string", description: "Optional server-derived canonical full-episode MP4 reference, present only after Save." },
+            episodeVideoBytes: { type: "integer", minimum: 0, description: "Exact byte count for the saved full-episode MP4." },
             trailerVideoSyncStatus: { type: "string", enum: ["unpublished", "manual-sync-required", "synced"], description: "Publication state for the final trailer video. manual-sync-required means a local replacement needs an administrator-triggered YouTube re-sync." },
             youtube: { type: "string" },
             spotifyId: { type: "string" },
@@ -1366,6 +1368,41 @@ export const swaggerSpec = swaggerJsdoc({
             },
           },
           responses: { "200": { description: "Audio staged with backend-confirmed duration and bytes, plus transcription status." }, "400": { description: "Invalid file, missing/unusable server-side metadata, or failed metadata confirmation." }, "401": { description: "Unauthorized" }, "404": { description: "Not found" } },
+        },
+      },
+      "/v1/episodes/{episodeId}/episode-video": {
+        post: {
+          tags: ["Episodes"],
+          summary: "Stage the optional full-episode video",
+          description: "Uploads a full-episode MP4 to an authenticated server-side staging path. It is promoted to a unique canonical filename and appears in RSS only after episode Save. The configured EPISODE_VIDEO_MAX_BYTES limit is enforced while streaming to disk.",
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            { name: "episodeId", in: "path", required: true, schema: { type: "integer", minimum: 1 } },
+            { name: "X-Episode-Draft-Id", in: "header", required: false, schema: { type: "string", format: "uuid" }, description: "Required when staging for a new episode; issued by POST /v1/episodes/drafts." },
+            { name: "X-Episode-Operation", in: "header", required: false, schema: { type: "string", enum: ["create"] } },
+          ],
+          requestBody: { required: true, content: { "multipart/form-data": { schema: { type: "object", required: ["file"], properties: { file: { type: "string", format: "binary", description: "Full-episode MP4 file." } } } } } },
+          responses: {
+            "200": { description: "Video staged; response contains the uploaded byte count and never reveals the staging path." },
+            "400": { description: "Missing file or invalid MP4 container." },
+            "401": { description: "Missing, invalid, or expired bearer token." },
+            "403": { description: "Draft reservation belongs to another user or episode." },
+            "409": { description: "Missing or invalid draft reservation, or the episode identity is already committed." },
+            "413": { description: "Upload exceeds EPISODE_VIDEO_MAX_BYTES." },
+          },
+        },
+      },
+      "/v1/episodes/{episodeId}/episode-video/staging": {
+        delete: {
+          tags: ["Episodes"],
+          summary: "Discard only a pending episode-video upload",
+          description: "Removes the pending staged MP4 without modifying a previously saved episode video or its RSS enclosure.",
+          security: [{ bearerAuth: [] }],
+          parameters: [
+            { name: "episodeId", in: "path", required: true, schema: { type: "integer", minimum: 1 } },
+            { name: "X-Episode-Draft-Id", in: "header", required: false, schema: { type: "string", format: "uuid" } },
+          ],
+          responses: { "200": { description: "Pending file removed; finalized media remains unchanged." }, "401": { description: "Unauthorized." }, "403": { description: "Draft reservation belongs to another user or episode." }, "409": { description: "A valid reservation is required for a new episode." } },
         },
       },
       "/v1/episodes/{episodeId}/trailer": {

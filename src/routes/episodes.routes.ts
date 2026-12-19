@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import path from "node:path";
 import multer from "multer";
 import { Router, type Request, type RequestHandler } from "express";
@@ -39,6 +39,9 @@ import {
   getEpisodeMediaRelativePath,
   getEpisodeMediaStagingDirectory,
   getEpisodeMediaStagingPath,
+  getEpisodeVideoFinalPath,
+  getEpisodeVideoRelativePath,
+  getEpisodeVideoStagingPath,
 } from "../services/episode-media-layout.service";
 import { replaceEpisodeTrailerVideo } from "../services/episode-trailer-video.service";
 import { checkTrailerVideoDraft, cleanupExpiredTrailerVideoDrafts, consumeTrailerVideoDraft, reserveTrailerVideoDraft, restoreTrailerVideoDraftForRetry } from "../services/episode-draft-reservation.service";
@@ -569,7 +572,7 @@ const makeDeleteRoute = (pathSuffix: string, spec: UploadSpec) => {
 };
 
 const promoteStagedMedia = async (episodeId: number) => {
-  const updates: Partial<Record<"fileName" | "trailerFileName" | "trailerVideoFileName" | "coverFileName" | "coverLowFileName", string>> = {};
+  const updates: Partial<Record<"fileName" | "trailerFileName" | "trailerVideoFileName" | "episodeVideoFileName" | "coverFileName" | "coverLowFileName", string>> & { episodeVideoBytes?: number } = {};
 
   for (const spec of Object.values(uploadSpecs)) {
     const fileName = spec.buildFileName(episodeId);
@@ -598,7 +601,46 @@ const promoteStagedMedia = async (episodeId: number) => {
     updates[spec.field] = fileName;
   }
 
+  const episodeVideoStagingPath = getEpisodeVideoStagingPath(episodeId);
+  const episodeVideoStaged = await fs.promises.stat(episodeVideoStagingPath).catch(() => null);
+  if (episodeVideoStaged?.isFile() && episodeVideoStaged.size > 0) {
+    if (!(await isMp4File(episodeVideoStagingPath))) {
+      throw new Error("Staged episode video is not a valid MP4 container");
+    }
+    const fileName = `episode-video-${randomUUID()}.mp4`;
+    const finalPath = getEpisodeVideoFinalPath(episodeId, fileName);
+    await fs.promises.mkdir(path.dirname(finalPath), { recursive: true });
+    await fs.promises.copyFile(episodeVideoStagingPath, finalPath, fs.constants.COPYFILE_EXCL);
+    updates.episodeVideoFileName = getEpisodeVideoRelativePath(episodeId, fileName);
+    updates.episodeVideoBytes = episodeVideoStaged.size;
+  }
+
   return updates;
+};
+
+const removeStoredEpisodeVideo = async (episodeId: number, relativePath: string | null | undefined): Promise<void> => {
+  if (!relativePath) return;
+  const root = path.resolve(config.media.storageRoot);
+  const filePath = path.resolve(root, relativePath);
+  if (!filePath.startsWith(`${root}${path.sep}`)) return;
+  await fs.promises.rm(filePath, { force: true });
+};
+
+const finishEpisodeVideoReplacement = async (
+  episodeId: number,
+  mediaUpdates: Awaited<ReturnType<typeof promoteStagedMedia>>,
+  previousFileName: string | null | undefined,
+): Promise<void> => {
+  const nextFileName = mediaUpdates.episodeVideoFileName;
+  if (!nextFileName) return;
+  await fs.promises.rm(getEpisodeVideoStagingPath(episodeId), { force: true }).catch((error) => {
+    console.warn("Saved episode video staging file could not be removed", error instanceof Error ? error.message : String(error));
+  });
+  if (previousFileName && previousFileName !== nextFileName) {
+    await removeStoredEpisodeVideo(episodeId, previousFileName).catch((error) => {
+      console.warn("Replaced episode video could not be retired", error instanceof Error ? error.message : String(error));
+    });
+  }
 };
 
 makeUploadRoute("audio", uploadSpecs.audio);
@@ -607,6 +649,138 @@ makeUploadRoute("cover", uploadSpecs.cover);
 makeUploadRoute("cover-webp", uploadSpecs.coverLow);
 
 const trailerVideoUpload = buildUploader(trailerVideoUploadSpec);
+
+const episodeVideoUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, _file, callback) => {
+      const episodeId = Number(req.params.episodeId);
+      const directory = Number.isInteger(episodeId) && episodeId > 0
+        ? getEpisodeMediaStagingDirectory(episodeId)
+        : config.media.episodesStagingDir;
+      fs.mkdirSync(directory, { recursive: true });
+      callback(null, directory);
+    },
+    filename: (_req, _file, callback) => callback(null, `episode-video-${randomUUID()}.upload`),
+  }),
+  limits: { fileSize: config.media.episodeVideoMaxBytes },
+  fileFilter: (_req, file, callback) => {
+    const valid = path.extname(file.originalname).toLowerCase() === ".mp4" &&
+      ["video/mp4", "application/mp4"].includes(file.mimetype.toLowerCase());
+    callback(null, valid);
+  },
+}).single("file");
+
+const isMp4File = async (filePath: string): Promise<boolean> => {
+  const handle = await fs.promises.open(filePath, "r");
+  try {
+    const header = Buffer.alloc(12);
+    const { bytesRead } = await handle.read(header, 0, header.length, 0);
+    return bytesRead === header.length && header.toString("ascii", 4, 8) === "ftyp";
+  } finally {
+    await handle.close();
+  }
+};
+
+episodesRouter.post("/:episodeId/episode-video", requireAuth, episodeSourceMutationLockMiddleware, (req, res, next) => {
+  const episodeId = Number(req.params.episodeId);
+  if (!Number.isInteger(episodeId) || episodeId <= 0) {
+    res.status(400).json({ message: "Invalid episodeId" });
+    return;
+  }
+  const currentEpisode = episodeRepository.findByEpisodeId(episodeId);
+  if (isNewEpisodeOperation(req) && currentEpisode && !currentEpisode.isDraft) {
+    res.status(409).json({ message: "This internal episode ID was already saved. Reload the form so a new ID can be assigned before uploading." });
+    return;
+  }
+  const draftId = trailerVideoDraftId(req);
+  if (!currentEpisode || currentEpisode.isDraft || draftId) {
+    const checked = checkTrailerVideoDraft(draftId, episodeId, req.user?.email ?? "", { allowStaged: true });
+    if (!checked.ok) {
+      res.status(checked.status).json({ message: checked.message });
+      return;
+    }
+  }
+
+  episodeVideoUpload(req, res, async (error) => {
+    if (error) {
+      const stagingDirectory = getEpisodeMediaStagingDirectory(episodeId);
+      const leftovers = await fs.promises.readdir(stagingDirectory).catch(() => [] as string[]);
+      await Promise.all(leftovers.filter((name) => /^episode-video-[a-f0-9-]+\.upload$/iu.test(name))
+        .map((name) => fs.promises.rm(path.join(stagingDirectory, name), { force: true }).catch(() => undefined)));
+      if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
+        res.status(413).json({ message: `Episode video exceeds the ${config.media.episodeVideoMaxBytes} byte upload limit.` });
+        return;
+      }
+      res.status(400).json({ message: error instanceof Error ? error.message : "Episode video upload failed" });
+      return;
+    }
+    const file = req.file;
+    try {
+      if (!file) {
+        res.status(400).json({ message: "An MP4 file upload is required." });
+        return;
+      }
+      if (!(await isMp4File(file.path))) {
+        await fs.promises.rm(file.path, { force: true });
+        res.status(400).json({ message: "Uploaded file does not contain a valid MP4 container." });
+        return;
+      }
+      if (!currentEpisode || currentEpisode.isDraft) {
+        const checked = checkTrailerVideoDraft(draftId, episodeId, req.user?.email ?? "", { allowStaged: true });
+        if (!checked.ok) {
+          await fs.promises.rm(file.path, { force: true });
+          res.status(checked.status).json({ message: checked.message });
+          return;
+        }
+        episodeRepository.updateTrailerVideoDraftState(checked.reservation.draftId, "staged");
+      }
+      await fs.promises.rename(file.path, getEpisodeVideoStagingPath(episodeId));
+      res.json({
+        episodeId,
+        state: "staged",
+        episodeVideoFileName: currentEpisode?.episodeVideoFileName ?? null,
+        bytes: file.size,
+        message: "Episode video staged. Save the episode to publish it in the feed.",
+      });
+    } catch (caught) {
+      if (file) await fs.promises.rm(file.path, { force: true }).catch(() => undefined);
+      next(caught);
+    }
+  });
+});
+
+episodesRouter.delete("/:episodeId/episode-video/staging", requireAuth, episodeSourceMutationLockMiddleware, async (req, res, next) => {
+  try {
+    const episodeId = Number(req.params.episodeId);
+    if (!Number.isInteger(episodeId) || episodeId <= 0) {
+      res.status(400).json({ message: "Invalid episodeId" });
+      return;
+    }
+    const currentEpisode = episodeRepository.findByEpisodeId(episodeId);
+    const draftId = trailerVideoDraftId(req);
+    if (!currentEpisode || currentEpisode.isDraft) {
+      const checked = checkTrailerVideoDraft(draftId, episodeId, req.user?.email ?? "", { allowStaged: true });
+      if (!checked.ok) {
+        res.status(checked.status).json({ message: checked.message });
+        return;
+      }
+    } else if (draftId) {
+      const checked = checkTrailerVideoDraft(draftId, episodeId, req.user?.email ?? "", { allowStaged: true });
+      if (!checked.ok) {
+        res.status(checked.status).json({ message: checked.message });
+        return;
+      }
+    }
+    await fs.promises.rm(getEpisodeVideoStagingPath(episodeId), { force: true });
+    const directory = getEpisodeMediaStagingDirectory(episodeId);
+    const files = await fs.promises.readdir(directory).catch(() => [] as string[]);
+    await Promise.all(files.filter((name) => /^episode-video-[a-f0-9-]+\.upload$/iu.test(name))
+      .map((name) => fs.promises.rm(path.join(directory, name), { force: true }).catch(() => undefined)));
+    res.json({ episodeId, message: "Pending episode video removed. Any previously saved video remains available." });
+  } catch (error) {
+    next(error);
+  }
+});
 
 episodesRouter.post("/drafts", requireAuth, async (req, res, next) => {
   try {
@@ -1602,6 +1776,7 @@ episodesRouter.get("/:episodeId", requireAuth, async (req, res, next) => {
 
 episodesRouter.post("/", requireAuth, async (req, res, next) => {
   let createdEpisodeId: number | null = null;
+  let createdMediaUpdates: Awaited<ReturnType<typeof promoteStagedMedia>> = {};
   let draftForRetry: { draftId: string; episodeId: number; ownerEmail: string } | null = null;
   try {
     const requestedEpisodeId = Number(req.body?.episodeId);
@@ -1650,6 +1825,7 @@ episodesRouter.post("/", requireAuth, async (req, res, next) => {
       }
     }
     const mediaUpdates = await withEpisodeSourceMutationLock(created.episodeId, () => promoteStagedMedia(created.episodeId));
+    createdMediaUpdates = mediaUpdates;
     const transcriptState = await syncDraftEpisodeTranscription(created.episodeId);
 
     if (transcriptState.status === "done" && transcriptState.transcriptFileName) {
@@ -1679,6 +1855,7 @@ episodesRouter.post("/", requireAuth, async (req, res, next) => {
     if (!finalDoc) {
       throw new Error("Episode could not be finalized");
     }
+    await finishEpisodeVideoReplacement(created.episodeId, mediaUpdates, null);
     if (draftCheck) {
       const consumed = consumeTrailerVideoDraft(draftCheck.reservation.draftId, created.episodeId, req.user?.email ?? "");
       if (!consumed.ok) {
@@ -1704,6 +1881,7 @@ episodesRouter.post("/", requireAuth, async (req, res, next) => {
       episodeRepository.delete(createdEpisodeId);
       episodeRepository.deleteDraftEpisodeIfUnused(createdEpisodeId);
       await fs.promises.rm(getEpisodeMediaFinalPath(createdEpisodeId, "trailerVideo"), { force: true }).catch(() => undefined);
+      await removeStoredEpisodeVideo(createdEpisodeId, createdMediaUpdates.episodeVideoFileName).catch(() => undefined);
     }
     if (draftForRetry) {
       restoreTrailerVideoDraftForRetry(draftForRetry.draftId, draftForRetry.episodeId, draftForRetry.ownerEmail);
@@ -1713,40 +1891,46 @@ episodesRouter.post("/", requireAuth, async (req, res, next) => {
 });
 
 episodesRouter.put("/:episodeId", requireAuth, episodeSourceMutationLockMiddleware, async (req, res, next) => {
+  let routeId: number | null = null;
+  let mediaUpdates: Awaited<ReturnType<typeof promoteStagedMedia>> = {};
+  let previousEpisodeVideoFileName: string | null | undefined;
   try {
-    const routeId = Number(req.params.episodeId);
-    const payload = episodeSchema.parse({ ...req.body, episodeId: routeId });
+    const episodeId = Number(req.params.episodeId);
+    routeId = episodeId;
+    const payload = episodeSchema.parse({ ...req.body, episodeId });
     payload.title = buildCanonicalEpisodeTitle(payload);
-    const existing = episodeRepository.findByEpisodeId(routeId);
+    const existing = episodeRepository.findByEpisodeId(episodeId);
     if (!existing) {
       res.status(404).json({ message: "Episode not found" });
       return;
     }
+    previousEpisodeVideoFileName = existing.episodeVideoFileName;
 
-    const mediaUpdates = await promoteStagedMedia(routeId);
+    mediaUpdates = await promoteStagedMedia(episodeId);
     if (mediaUpdates.fileName) {
-      await clearEpisodeTranscription(routeId);
-      await queueEpisodeTranscription(routeId);
+      await clearEpisodeTranscription(episodeId);
+      await queueEpisodeTranscription(episodeId);
     }
     // See create: retain an outbox intent even while delivery is disabled.
-    const promotionResult = await withEpisodeAudioTags(routeId, payload, async (metadata, onCommitted) => {
+    const promotionResult = await withEpisodeAudioTags(episodeId, payload, async (metadata, onCommitted) => {
       if (metadata) Object.assign(payload, metadata);
-      return saveEpisodeAndQueuePromotion({ episodeId: routeId, payload, mediaUpdates, onCommitted });
+      return saveEpisodeAndQueuePromotion({ episodeId, payload, mediaUpdates, onCommitted });
     });
     if (!promotionResult) {
-      episodeRepository.update(routeId, payload);
+      episodeRepository.update(episodeId, payload);
       if (config.promotion.legacyLaunchEnabled) {
-        await queueLaunchNotification(routeId);
+        await queueLaunchNotification(episodeId);
       }
     }
     const finalDoc = promotionResult?.episode ?? (
       Object.keys(mediaUpdates).length === 0
-        ? episodeRepository.findByEpisodeId(routeId)
-        : episodeRepository.updateMedia(routeId, mediaUpdates)
+        ? episodeRepository.findByEpisodeId(episodeId)
+        : episodeRepository.updateMedia(episodeId, mediaUpdates)
     );
     if (finalDoc) {
+      await finishEpisodeVideoReplacement(episodeId, mediaUpdates, previousEpisodeVideoFileName);
       try {
-        await cleanupUnusedTrailerCandidatesAfterEpisodeSave(routeId);
+        await cleanupUnusedTrailerCandidatesAfterEpisodeSave(episodeId);
       } catch (cleanupError) {
         console.warn("Unused trailer candidate files could not be cleaned after episode save; cleanup will retry later", cleanupError instanceof Error ? cleanupError.message : String(cleanupError));
       }
@@ -1757,6 +1941,12 @@ episodesRouter.put("/:episodeId", requireAuth, episodeSourceMutationLockMiddlewa
       ...(promotionResult?.promotionError ? { promotion: { status: "failed", error: promotionResult.promotionError } } : {}),
     });
   } catch (error) {
+    if (routeId && mediaUpdates.episodeVideoFileName) {
+      const current = episodeRepository.findByEpisodeId(routeId);
+      if (current?.episodeVideoFileName !== mediaUpdates.episodeVideoFileName) {
+        await removeStoredEpisodeVideo(routeId, mediaUpdates.episodeVideoFileName).catch(() => undefined);
+      }
+    }
     next(error);
   }
 });
@@ -1786,6 +1976,14 @@ episodesRouter.delete("/:episodeId", requireAuth, episodeSourceMutationLockMiddl
       const backupPath = getEpisodeMediaBackupPath(episodeId, spec.kind);
       await moveExistingFileToBackup(finalPath, stagingPath, backupPath);
     }
+
+    if (episode.episodeVideoFileName) {
+      const videoPath = getEpisodeVideoFinalPath(episodeId, path.basename(episode.episodeVideoFileName));
+      const videoBackupDirectory = path.join(config.media.backupEpisodesDir, String(episodeId));
+      await fs.promises.mkdir(videoBackupDirectory, { recursive: true });
+      await fs.promises.access(videoPath).then(() => moveFile(videoPath, path.join(videoBackupDirectory, path.basename(videoPath)))).catch(() => undefined);
+    }
+    await fs.promises.rm(getEpisodeVideoStagingPath(episodeId), { force: true }).catch(() => undefined);
 
     episodeRepository.delete(episodeId);
     await cleanupTrailerCandidateFiles();
