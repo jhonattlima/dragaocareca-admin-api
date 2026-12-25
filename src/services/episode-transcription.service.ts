@@ -515,7 +515,17 @@ const runCloudTranscription = async (
     const response = inlineQuotaRetry ? await runGroqAudioRequest(request) : await request();
     const body = (await response.json().catch(() => ({}))) as GroqTranscriptionResponse;
     if (response.status === 429) {
-      throw new TranscriptionDeferredError(Date.now() + groqAudioRetryDelayMs(response, body.error?.message));
+      const message = body.error?.message ?? "";
+      const quota = message.match(/Limit\s+(\d+)\s*,\s*Used\s+(\d+)\s*,\s*Requested\s+(\d+)/i);
+      const limit = quota ? Number(quota[1]) : 0;
+      const used = quota ? Number(quota[2]) : 0;
+      const requested = quota ? Number(quota[3]) : 0;
+      const isAudioQuota = /seconds of audio per hour|audio seconds per hour|\bASPH\b/i.test(message);
+      const remainingAudioSeconds = Math.max(0, limit - used);
+      // Split only when Groq reports some usable quota left. If the hour is
+      // exhausted, preserve Retry-After and defer without probing smaller chunks.
+      const canSplitAudioQuota = isAudioQuota && remainingAudioSeconds > 0 && requested > remainingAudioSeconds;
+      throw new TranscriptionDeferredError(Date.now() + groqAudioRetryDelayMs(response, message), canSplitAudioQuota);
     }
     if (!response.ok) throw new Error(`Groq transcription failed (${response.status}): ${body.error?.message ?? "unknown error"}`);
     console.info(`[transcription] provider=groq chunk=${path.basename(wavPath)} chars=${body.text?.length ?? 0}`);
@@ -555,6 +565,7 @@ export const transcribeAudioWithCloudProvider = async (
   const durationSeconds = await getAudioDurationSeconds(audioPath).catch(() => 0);
   const totalChunks = Math.max(1, Math.ceil((durationSeconds || cloudChunkDurationSeconds) / cloudChunkDurationSeconds));
   const chunkTexts: string[] = [];
+  const minimumAdaptiveChunkSeconds = 15;
 
   try {
     const checkpoint = preserveTimestampPrecision ? null : await openTranscriptionCheckpoint({
@@ -568,6 +579,94 @@ export const transcribeAudioWithCloudProvider = async (
       chunkSeconds: cloudChunkDurationSeconds,
     });
     checkpoint?.assertReady();
+
+    const splitWavChunk = async (input: {
+      sourcePath: string;
+      chunkIndex: number;
+      depth: number;
+      chunkSeconds: number;
+      label: "adaptive" | "resume";
+    }): Promise<{ leftPath: string; rightPath: string; leftSeconds: number; rightSeconds: number }> => {
+      const leftSeconds = Math.floor((input.chunkSeconds / 2) * 1000) / 1000;
+      const rightSeconds = Math.round((input.chunkSeconds - leftSeconds) * 1000) / 1000;
+      if (leftSeconds < minimumAdaptiveChunkSeconds || rightSeconds < minimumAdaptiveChunkSeconds) {
+        throw new Error("Transcription chunk is too small to split safely");
+      }
+      const stem = `chunk_${input.chunkIndex}_depth_${input.depth}_${input.label}`;
+      const leftPath = path.join(workingDir, `${stem}_left.wav`);
+      const rightPath = path.join(workingDir, `${stem}_right.wav`);
+      for (const [outputPath, startSeconds, partSeconds] of [
+        [leftPath, 0, leftSeconds],
+        [rightPath, leftSeconds, rightSeconds],
+      ] as const) {
+        await execFileAsync("ffmpeg", [
+          "-y", "-ss", String(startSeconds), "-i", input.sourcePath, "-t", String(partSeconds),
+          "-ac", "1", "-ar", "16000", "-vn", "-f", "wav", outputPath,
+        ], { maxBuffer: 20 * 1024 * 1024 });
+      }
+      return { leftPath, rightPath, leftSeconds, rightSeconds };
+    };
+
+    const transcribeChunk = async (input: {
+      audioPath: string;
+      chunkIndex: number;
+      absoluteStartSeconds: number;
+      chunkSeconds: number;
+      depth: number;
+    }): Promise<string> => {
+      if (!isCurrent()) throw new Error("Transcription canceled or superseded");
+      const startMs = Math.max(0, Math.round(input.absoluteStartSeconds * 1000));
+      const endMs = Math.max(startMs + 1, Math.round((input.absoluteStartSeconds + input.chunkSeconds) * 1000));
+      const cachedPart = input.depth > 0 ? checkpoint?.getPart(input.chunkIndex, startMs, endMs) : undefined;
+      if (cachedPart) return cachedPart;
+
+      let text: string;
+      try {
+        text = normalizeTranscriptText(await runCloudTranscription(
+          input.audioPath,
+          provider,
+          input.absoluteStartSeconds,
+          inlineQuotaRetry,
+          preserveTimestampPrecision,
+          wordTimings,
+        ));
+      } catch (error) {
+        const canSplit = checkpoint
+          && error instanceof TranscriptionDeferredError
+          && error.canSplitAudioQuota
+          && input.chunkSeconds > minimumAdaptiveChunkSeconds * 2
+          && input.depth < 6;
+        if (!canSplit) throw error;
+
+        const split = await splitWavChunk({
+          sourcePath: input.audioPath,
+          chunkIndex: input.chunkIndex,
+          depth: input.depth + 1,
+          chunkSeconds: input.chunkSeconds,
+          label: "adaptive",
+        });
+
+        const leftText = await transcribeChunk({
+          audioPath: split.leftPath,
+          chunkIndex: input.chunkIndex,
+          absoluteStartSeconds: input.absoluteStartSeconds,
+          chunkSeconds: split.leftSeconds,
+          depth: input.depth + 1,
+        });
+        const rightText = await transcribeChunk({
+          audioPath: split.rightPath,
+          chunkIndex: input.chunkIndex,
+          absoluteStartSeconds: input.absoluteStartSeconds + split.leftSeconds,
+          chunkSeconds: split.rightSeconds,
+          depth: input.depth + 1,
+        });
+        text = normalizeTranscriptText(`${leftText}\n${rightText}`);
+      }
+
+      if (input.depth > 0) await checkpoint?.savePart(input.chunkIndex, startMs, endMs, text);
+      return text;
+    };
+
     for (let index = 0; index < totalChunks; index += 1) {
       if (!isCurrent()) throw new Error("Transcription canceled or superseded");
       const cached = checkpoint?.getChunk(index);
@@ -579,16 +678,46 @@ export const transcribeAudioWithCloudProvider = async (
       const chunkPath = path.join(workingDir, `chunk_${String(index + 1).padStart(4, "0")}.wav`);
       const chunkStart = index * cloudChunkDurationSeconds;
       const remainingSeconds = durationSeconds > 0 ? Math.max(durationSeconds - chunkStart, 0) : cloudChunkDurationSeconds;
+      const chunkSeconds = Math.max(1, Math.min(cloudChunkDurationSeconds, remainingSeconds));
       await execFileAsync("ffmpeg", [
-        "-y", "-ss", String(chunkStart), "-i", audioPath, "-t", String(Math.max(1, Math.min(cloudChunkDurationSeconds, remainingSeconds))),
+        "-y", "-ss", String(chunkStart), "-i", audioPath, "-t", String(chunkSeconds),
         "-ac", "1", "-ar", "16000", "-vn", "-f", "wav", chunkPath,
       ], { maxBuffer: 20 * 1024 * 1024 });
 
       let text: string;
       try {
-        text = normalizeTranscriptText(await runCloudTranscription(
-          chunkPath, provider, chunkStart, inlineQuotaRetry, preserveTimestampPrecision, wordTimings,
-        ));
+        if (checkpoint?.hasParts(index) && chunkSeconds > minimumAdaptiveChunkSeconds * 2) {
+          const split = await splitWavChunk({
+            sourcePath: chunkPath,
+            chunkIndex: index,
+            depth: 1,
+            chunkSeconds,
+            label: "resume",
+          });
+          const leftText = await transcribeChunk({
+            audioPath: split.leftPath,
+            chunkIndex: index,
+            absoluteStartSeconds: chunkStart,
+            chunkSeconds: split.leftSeconds,
+            depth: 1,
+          });
+          const rightText = await transcribeChunk({
+            audioPath: split.rightPath,
+            chunkIndex: index,
+            absoluteStartSeconds: chunkStart + split.leftSeconds,
+            chunkSeconds: split.rightSeconds,
+            depth: 1,
+          });
+          text = normalizeTranscriptText(`${leftText}\n${rightText}`);
+        } else {
+          text = await transcribeChunk({
+            audioPath: chunkPath,
+            chunkIndex: index,
+            absoluteStartSeconds: chunkStart,
+            chunkSeconds,
+            depth: 0,
+          });
+        }
       } catch (error) {
         if (error instanceof TranscriptionDeferredError) {
           if (!checkpoint) throw error;

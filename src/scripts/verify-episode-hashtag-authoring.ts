@@ -46,8 +46,9 @@ const assertFixtureIsolation = async (fixture: Fixture): Promise<void> => {
 
 const createCandidates = () => Array.from({ length: 50 }, (_, index) => ({
   tag: `tag${index}`,
-  relevant: index < 3,
-  relevanceScore: index === 1 ? 100 : index === 2 ? 75 : 50,
+  relevant: index < 30,
+  relevanceScore: index === 1 ? 100 : index === 0 ? 90 : index === 2 ? 85 : index < 30 ? 80 : 50,
+  evidence: `Este transcript discute tag${index} como um assunto central recorrente.`,
 }));
 
 const verifyFoundationFocus = async (fixture: Fixture): Promise<void> => {
@@ -71,10 +72,10 @@ const verifyFoundationFocus = async (fixture: Fixture): Promise<void> => {
   assert.equal(schema.normalizeHashtagTag("#two words"), null);
   assert.equal(schema.normalizeEpisodeDraftState({ episodeId: 18, version: 4, status: "done" })?.suggestedTags.status, "idle");
 
-  assert.deepEqual(authoringModule.validateGeminiTagCandidates({ candidates: createCandidates() }).slice(0, 2).map((candidate) => candidate.displayTag), ["#tag0", "#tag1"]);
+  assert.deepEqual(authoringModule.validateGeminiTagCandidates({ candidates: createCandidates() }).slice(0, 3).map((candidate) => candidate.displayTag), ["#tag1", "#tag0", "#tag2"]);
   assert.deepEqual(authoringModule.validateGeminiTagCandidates({ candidates: [] }), []);
-  assert.equal(authoringModule.validateGeminiTagCandidates({ candidates: [...createCandidates().slice(0, 49), { ...createCandidates()[0], tag: "tag0" }] }).length, 49);
-  assert.equal(authoringModule.validateGeminiTagCandidates({ candidates: [...createCandidates(), { tag: "tag-extra", relevant: false, relevanceScore: 0 }] }).length, 50);
+  assert.equal(authoringModule.validateGeminiTagCandidates({ candidates: [...createCandidates().slice(0, 49), { ...createCandidates()[0], tag: "tag0" }] }).length, 30);
+  assert.equal(authoringModule.validateGeminiTagCandidates({ candidates: [...createCandidates(), { tag: "tag-extra", relevant: false, relevanceScore: 0 }] }).length, 30);
   assert.equal(globalThis.fetch !== undefined, true, "the verifier does not replace the runtime network primitive");
 };
 
@@ -118,10 +119,11 @@ const verifyLookupFocus = async (fixture: Fixture): Promise<void> => {
   assert.equal(successExpired.cacheStatus, "miss", "successful entries must expire after one hour");
 
   const candidates = createCandidates();
+  const evidenceTranscript = candidates.map((candidate) => candidate.evidence).join(" ");
   const lookedUp: string[] = [];
   const authoring = createEpisodeHashtagAuthoringService({
     generateCandidates: async ({ transcript, summary }) => {
-      assert.equal(transcript, "transcript");
+      assert.equal(transcript, evidenceTranscript);
       assert.equal(summary, "summary");
       return { candidates };
     },
@@ -145,10 +147,10 @@ const verifyLookupFocus = async (fixture: Fixture): Promise<void> => {
       },
     },
   });
-  const authored = await authoring.author("transcript", "summary");
+  const authored = await authoring.author(evidenceTranscript, "summary");
   assert.equal(authored.status, "done");
-  assert.equal(lookedUp.length, 50, "automatic authoring must look up all 50 candidates");
-  assert.deepEqual(authored.suggestions.map((tag) => tag.displayTag), ["#tag1", "#tag2", "#tag0"], "semantic relevance must outrank approximate search counts");
+  assert.equal(lookedUp.length, 3, "automatic authoring must only look up the three highest-confidence candidates");
+  assert.deepEqual(authored.suggestions.map((tag) => tag.displayTag), ["#tag1", "#tag0", "#tag2"], "semantic relevance must outrank approximate search counts");
 
   await Promise.all([service.lookup("#serial-a", "automatic"), service.lookup("#serial-b", "automatic"), service.lookup("#serial-c", "automatic")]);
   assert.equal(maximumActive, 1, "provider lookups must use one serial lane");
