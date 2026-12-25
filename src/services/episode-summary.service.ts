@@ -367,7 +367,7 @@ const normalizeEvidenceText = (value: string): string => value
 const validateSummaryEvidenceNotes = (notes: string, transcript: string): string => {
   const normalizedTranscript = normalizeEvidenceText(transcript);
   const verified: string[] = [];
-  let malformedNotes = 0;
+  const malformedNoteShapes: string[] = [];
   let unsupportedQuotes = 0;
   let unsupportedClaims = 0;
   const ignoredClaimTokens = new Set(["sobre", "para", "como", "quando", "onde", "grupo", "episodio", "conversa", "tema", "central", "assunto", "fala", "discussao"]);
@@ -375,7 +375,7 @@ const validateSummaryEvidenceNotes = (notes: string, transcript: string): string
     if (!line.trim()) continue;
     const match = line.match(/^\s*[-•]\s*(.{8,240}?)\s*\|\s*(?:trecho|citação literal)\s*:\s*["“](.{20,240}?)["”]\s*$/iu);
     if (!match) {
-      malformedNotes += 1;
+      malformedNoteShapes.push(`${line.length}:bullet=${/^\s*[-•]/u.test(line)}:separator=${line.includes("|")}:quotes=${/["“].*[”"]/u.test(line)}`);
       continue;
     }
     const claim = match[1].trim();
@@ -396,7 +396,7 @@ const validateSummaryEvidenceNotes = (notes: string, transcript: string): string
   if (verified.length < 3) {
     throw createRuntimeError(
       `summary evidence validation failed: only ${verified.length} transcript-backed notes ` +
-      `(malformed=${malformedNotes}, unsupportedQuotes=${unsupportedQuotes}, unsupportedClaims=${unsupportedClaims})`
+      `(malformed=${malformedNoteShapes.join(",") || 0}, unsupportedQuotes=${unsupportedQuotes}, unsupportedClaims=${unsupportedClaims})`
     );
   }
   return verified.slice(0, 6).join("\n");
