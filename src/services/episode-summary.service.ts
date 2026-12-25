@@ -372,6 +372,7 @@ const validateSummaryEvidenceNotes = (notes: string, transcript: string): string
   let unsupportedClaims = 0;
   const ignoredClaimTokens = new Set(["sobre", "para", "como", "quando", "onde", "grupo", "episodio", "conversa", "tema", "central", "assunto", "fala", "discussao"]);
   for (const line of notes.split(/\r?\n/u)) {
+    if (!line.trim()) continue;
     const match = line.match(/^\s*[-•]\s*(.{8,240}?)\s*\|\s*(?:trecho|citação literal)\s*:\s*["“](.{20,240}?)["”]\s*$/iu);
     if (!match) {
       malformedNotes += 1;
