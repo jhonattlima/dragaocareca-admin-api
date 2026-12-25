@@ -103,7 +103,7 @@ if (!transcript) {
 
 if (prompt.includes("Extraia notas factuais")) {
   const excerpts = transcript.split(/(?<=\\.)\\s+/).filter((line) => line.length >= 20).slice(0, 3);
-  const summary = excerpts.map((line) => "- " + line.split(/\\s+/).slice(0, 8).join(" ") + " | trecho: “" + line + "”").join("\\n");
+  const summary = excerpts.map((line) => "- " + line + " | trecho: “" + line + "”").join("\\n");
   process.stdout.write(JSON.stringify({ summary }) + "\\n");
   process.exit(0);
 }
@@ -199,7 +199,7 @@ const runSuccessCase = async (): Promise<void> => {
         if (!transcript) throw new Error("transcript evidence section missing");
         if (prompt.includes("Extraia notas factuais")) {
           const excerpts = transcript.split(/(?<=\.)\s+/u).filter((line) => line.length >= 20).slice(0, 3);
-          return JSON.stringify({ summary: excerpts.map((line) => `- ${line.split(/\s+/u).slice(0, 8).join(" ")} | trecho: “${line}”`).join("\n") });
+          return JSON.stringify({ summary: excerpts.map((line) => `- ${line} | trecho: “${line}”`).join("\n") });
         }
         return JSON.stringify({
           summary:
@@ -298,7 +298,7 @@ const runGeminiSuccessCase = async (): Promise<void> => {
     assert("summary" in (body.generationConfig?.responseFormat?.text?.schema?.properties ?? {}), "Gemini summary schema missing");
     const responseSummary = prompt.includes("Extraia notas factuais")
       ? transcript.split(/(?<=\.)\s+/u).filter((line) => line.length >= 20).slice(0, 3)
-        .map((line) => `- ${line.split(/\s+/u).slice(0, 8).join(" ")} | trecho: “${line}”`).join("\n")
+        .map((line) => `- ${line} | trecho: “${line}”`).join("\n")
       : summary;
     if (!prompt.includes("Extraia notas factuais")) {
       assert(prompt.includes("OBJETIVO EDITORIAL E SEO"), "Gemini prompt missing SEO instructions");
