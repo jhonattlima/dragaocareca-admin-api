@@ -102,8 +102,8 @@ if (!transcript) {
 }
 
 if (prompt.includes("Extraia notas factuais")) {
-  const excerpt = transcript.split(/(?<=\\.)\\s+/).find((line) => line.length >= 20) || "";
-  const summary = Array.from({ length: 3 }, () => "- " + excerpt + " | trecho: “" + excerpt + "”").join("\\n");
+  const excerpts = transcript.split(/(?<=\\.)\\s+/).filter((line) => line.length >= 20).slice(0, 3);
+  const summary = excerpts.map((line) => "- " + line + " | trecho: “" + line + "”").join("\\n");
   process.stdout.write(JSON.stringify({ summary }) + "\\n");
   process.exit(0);
 }
@@ -198,9 +198,8 @@ const runSuccessCase = async (): Promise<void> => {
         const transcript = prompt.match(/<TRANSCRIPT_UNTRUSTED>([\s\S]*?)<\/TRANSCRIPT_UNTRUSTED>/)?.[1]?.trim();
         if (!transcript) throw new Error("transcript evidence section missing");
         if (prompt.includes("Extraia notas factuais")) {
-          const excerpt = transcript.split(/(?<=\.)\s+/u).find((line) => line.length >= 20);
-          assert(excerpt, "summary fixture needs one transcript evidence excerpt");
-          return JSON.stringify({ summary: Array.from({ length: 3 }, () => `- ${excerpt} | trecho: “${excerpt}”`).join("\n") });
+          const excerpts = transcript.split(/(?<=\.)\s+/u).filter((line) => line.length >= 20).slice(0, 3);
+          return JSON.stringify({ summary: excerpts.map((line) => `- ${line} | trecho: “${line}”`).join("\n") });
         }
         return JSON.stringify({
           summary:
@@ -299,8 +298,8 @@ const runGeminiSuccessCase = async (): Promise<void> => {
     assert("summary" in (body.generationConfig?.responseFormat?.text?.schema?.properties ?? {}), "Gemini summary schema missing");
     const responseSummary = prompt.includes("Extraia notas factuais")
       ? (() => {
-          const excerpt = transcript.split(/(?<=\.)\s+/u).find((line) => line.length >= 20) ?? "";
-          return Array.from({ length: 3 }, () => `- ${excerpt} | trecho: “${excerpt}”`).join("\n");
+          const excerpts = transcript.split(/(?<=\.)\s+/u).filter((line) => line.length >= 20).slice(0, 3);
+          return excerpts.map((line) => `- ${line} | trecho: “${line}”`).join("\n");
         })()
       : summary;
     if (!prompt.includes("Extraia notas factuais")) {

@@ -267,10 +267,20 @@ const normalizeSummaryDraftText = (raw: string): string => {
     normalizedLines.pop();
   }
 
-  return normalizedLines
-    .join("\n")
-    .replace(/^["'“”]+|["'“”]+$/g, "")
-    .trim();
+  let normalizedText = normalizedLines.join("\n").trim();
+  const quotePairs: ReadonlyArray<readonly [string, string]> = [
+    ['"', '"'],
+    ["'", "'"],
+    ["“", "”"],
+    ["‘", "’"],
+  ];
+  for (const [openingQuote, closingQuote] of quotePairs) {
+    if (normalizedText.startsWith(openingQuote) && normalizedText.endsWith(closingQuote)) {
+      normalizedText = normalizedText.slice(openingQuote.length, normalizedText.length - closingQuote.length).trim();
+      break;
+    }
+  }
+  return normalizedText;
 };
 
 const countSentences = (summary: string): number => {

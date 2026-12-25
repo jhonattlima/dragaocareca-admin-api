@@ -136,9 +136,9 @@ const createRuntime = (summaryText: string, capture: RuntimeCapture): SummaryRun
     };
 
     if (prompt.includes("Extraia notas factuais")) {
-      const excerpt = transcript.split(/(?<=\.)\s+/u).find((line) => line.length >= 20);
-      if (!excerpt) throw new Error("fixture requires a transcript evidence excerpt");
-      return JSON.stringify({ summary: Array.from({ length: 3 }, () => `- ${excerpt} | trecho: “${excerpt}”`).join("\n") });
+      const sourceLines = transcript.split(/(?<=\.)\s+/u).filter((line) => line.length >= 20).slice(0, 3);
+      if (sourceLines.length < 3) throw new Error("fixture requires three transcript evidence excerpts");
+      return JSON.stringify({ summary: sourceLines.map((line) => `- ${line} | trecho: “${line}”`).join("\n") });
     }
     return JSON.stringify({ summary: summaryText });
   },
