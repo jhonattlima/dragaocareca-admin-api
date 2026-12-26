@@ -29,6 +29,8 @@ Speech checkpoint identity now hashes encoded audio packets rather than whole-fi
 
 Episode and trailer transcription use Groq Whisper directly. Episode audio is processed in sequential five-minute chunks. Completed text and quota retry deadlines are persisted under `data/generated/transcription-checkpoints` (next to the configured private trailer-candidates root). Keys bind the SHA-256 of the audio, model, language and chunk duration, so a replaced source cannot reuse old text. WAV chunks remain temporary and are removed after each attempt. Keep provider secrets outside version control.
 
+When Groq returns its hourly audio-seconds quota error with some quota remaining, only the rejected episode chunk is split into bounded subchunks. Successful subparts are checkpointed and reused after the provider cooldown; no adaptive split is attempted when Groq reports exhausted quota or omits the remaining-quota details.
+
 ```bash
 EPISODE_TRANSCRIPTION_ENABLED=true
 EPISODE_TRANSCRIPTION_PROVIDER=groq

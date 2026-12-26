@@ -115,57 +115,57 @@ const main = async (): Promise<void> => {
         assert.equal(getEpisodeTranscriptionStatus(waitingId).status, "done", "The worker must resume automatically after quota renewal");
         assert.equal(requests, 6);
 
-      const adaptiveRequests: string[] = [];
-      let deferredRightPart = false;
-      const adaptiveAudioPath = path.join(root, "adaptive-quota-audio.mp3");
-      await execute("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=777:sample_rate=16000", "-t", "301", adaptiveAudioPath]);
-      globalThis.fetch = async (_url, init) => {
-        const file = (init?.body as FormData).get("file") as File;
-        const fileName = file.name;
-        adaptiveRequests.push(fileName);
-        const quotaResponse = (used: number, requested: number): Response => Response.json({
-          error: { message: `Rate limit reached on seconds of audio per hour (ASPH): Limit 7200, Used ${used}, Requested ${requested}. Please try again in 0s.` },
-        }, { status: 429, headers: { "retry-after": "0" } });
-        const transcriptResponse = (segments: Array<{ start: number; text: string }>): Response => Response.json({
-          text: segments.map((segment) => segment.text).join(" "),
-          segments,
-        });
+        const adaptiveRequests: string[] = [];
+        let deferredRightPart = false;
+        const adaptiveAudioPath = path.join(root, "adaptive-quota-audio.mp3");
+        await execute("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=777:sample_rate=16000", "-t", "301", adaptiveAudioPath]);
+        globalThis.fetch = async (_url, init) => {
+          const file = (init?.body as FormData).get("file") as File;
+          const fileName = file.name;
+          adaptiveRequests.push(fileName);
+          const quotaResponse = (used: number, requested: number): Response => Response.json({
+            error: { message: `Rate limit reached on seconds of audio per hour (ASPH): Limit 7200, Used ${used}, Requested ${requested}. Please try again in 0s.` },
+          }, { status: 429, headers: { "retry-after": "0" } });
+          const transcriptResponse = (segments: Array<{ start: number; text: string }>): Response => Response.json({
+            text: segments.map((segment) => segment.text).join(" "),
+            segments,
+          });
 
-        if (fileName === "chunk_0001.wav") return quotaResponse(7000, 300);
-        if (fileName.includes("_left.wav")) {
-          return transcriptResponse([{ start: 0, text: "Bloco inicial." }, { start: 100, text: "Bloco esquerdo." }]);
-        }
-        if (fileName.includes("_right.wav") && !deferredRightPart) {
-          deferredRightPart = true;
-          return quotaResponse(7200, 150);
-        }
-        if (fileName.includes("_right.wav")) {
-          return transcriptResponse([{ start: 0, text: "Bloco direito." }, { start: 100, text: "Bloco final." }]);
-        }
-        if (fileName === "chunk_0002.wav") return transcriptResponse([{ start: 0, text: "Último trecho." }]);
-        throw new Error(`Unexpected adaptive transcription file: ${fileName}`);
-      };
+          if (fileName === "chunk_0001.wav") return quotaResponse(7000, 300);
+          if (fileName.includes("_left.wav")) {
+            return transcriptResponse([{ start: 0, text: "Bloco inicial." }, { start: 100, text: "Bloco esquerdo." }]);
+          }
+          if (fileName.includes("_right.wav") && !deferredRightPart) {
+            deferredRightPart = true;
+            return quotaResponse(7200, 150);
+          }
+          if (fileName.includes("_right.wav")) {
+            return transcriptResponse([{ start: 0, text: "Bloco direito." }, { start: 100, text: "Bloco final." }]);
+          }
+          if (fileName === "chunk_0002.wav") return transcriptResponse([{ start: 0, text: "Último trecho." }]);
+          throw new Error(`Unexpected adaptive transcription file: ${fileName}`);
+        };
 
-      await assert.rejects(transcribeSnapshot(adaptiveAudioPath), TranscriptionDeferredError);
-      assert.deepEqual(adaptiveRequests, [
-        "chunk_0001.wav",
-        "chunk_0_depth_1_adaptive_left.wav",
-        "chunk_0_depth_1_adaptive_right.wav",
-      ], "a partial-quota response should split the original chunk and preserve the successful left subpart");
-      await assert.rejects(transcribeSnapshot(adaptiveAudioPath), TranscriptionDeferredError);
-      assert.equal(adaptiveRequests.length, 3, "retry must respect the persisted cooldown before using Groq again");
-      await new Promise((resolve) => setTimeout(resolve, 1100));
-      const adaptiveResult = await transcribeSnapshot(adaptiveAudioPath);
-      assert(adaptiveResult.text.includes("0:00 Bloco inicial."));
-      assert(adaptiveResult.text.includes("1:40 Bloco esquerdo."));
-      assert(adaptiveResult.text.includes("2:30 Bloco direito."));
-      assert(adaptiveResult.text.includes("4:10 Bloco final."));
-      assert(adaptiveResult.text.includes("5:00 Último trecho."));
-      assert.equal(adaptiveRequests.filter((fileName) => fileName.includes("_left.wav")).length, 1,
-        "retry must reuse the completed left subpart rather than retranscribing it");
-      assert.equal(adaptiveRequests.filter((fileName) => fileName.includes("_right.wav")).length, 2,
-        "only the unfinished right subpart should be requested again");
-      assert.equal(adaptiveRequests.filter((fileName) => fileName === "chunk_0002.wav").length, 1);
+        await assert.rejects(transcribeSnapshot(adaptiveAudioPath), TranscriptionDeferredError);
+        assert.deepEqual(adaptiveRequests, [
+          "chunk_0001.wav",
+          "chunk_0_depth_1_adaptive_left.wav",
+          "chunk_0_depth_1_adaptive_right.wav",
+        ], "a partial-quota response should split the original chunk and preserve the successful left subpart");
+        await assert.rejects(transcribeSnapshot(adaptiveAudioPath), TranscriptionDeferredError);
+        assert.equal(adaptiveRequests.length, 3, "retry must respect the persisted cooldown before using Groq again");
+        await new Promise((resolve) => setTimeout(resolve, 1100));
+        const adaptiveResult = await transcribeSnapshot(adaptiveAudioPath);
+        assert(adaptiveResult.text.includes("0:00 Bloco inicial."));
+        assert(adaptiveResult.text.includes("1:40 Bloco esquerdo."));
+        assert(adaptiveResult.text.includes("2:30 Bloco direito."));
+        assert(adaptiveResult.text.includes("4:10 Bloco final."));
+        assert(adaptiveResult.text.includes("5:00 Último trecho."));
+        assert.equal(adaptiveRequests.filter((fileName) => fileName.includes("_left.wav")).length, 1,
+          "retry must reuse the completed left subpart rather than retranscribing it");
+        assert.equal(adaptiveRequests.filter((fileName) => fileName.includes("_right.wav")).length, 2,
+          "only the unfinished right subpart should be requested again");
+        assert.equal(adaptiveRequests.filter((fileName) => fileName === "chunk_0002.wav").length, 1);
       } finally { stopWorker(); }
     } finally { globalThis.fetch = originalFetch; }
     await fs.copyFile(otherAudio, audioPath);
