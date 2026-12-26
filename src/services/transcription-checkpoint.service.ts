@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 const execute = promisify(execFile);
 
 export class TranscriptionDeferredError extends Error {
-  constructor(public readonly retryAt: number) {
+  constructor(public readonly retryAt: number, public readonly canSplitAudioQuota = false) {
     super(`Transcription waiting for Groq quota; automatic retry after ${new Date(retryAt).toISOString()}`);
     this.name = "TranscriptionDeferredError";
   }
@@ -27,6 +27,7 @@ export const audioSha256 = async (audioPath: string): Promise<string> => {
 type Checkpoint = {
   key: string;
   chunks: Record<string, string>;
+  parts?: Record<string, string>;
   retryAt: number | null;
 };
 
@@ -43,12 +44,14 @@ export const openTranscriptionCheckpoint = async (input: {
   })).digest("hex");
   const directory = path.join(input.root, key);
   const filePath = path.join(directory, "progress.json");
-  let state: Checkpoint = { key, chunks: {}, retryAt: null };
+  let state: Checkpoint = { key, chunks: {}, parts: {}, retryAt: null };
   try {
     const parsed = JSON.parse(await fs.promises.readFile(filePath, "utf8")) as Checkpoint;
     if (parsed.key === key && parsed.chunks && typeof parsed.chunks === "object" && !Array.isArray(parsed.chunks)) {
       state = { key, chunks: Object.fromEntries(Object.entries(parsed.chunks)
         .filter(([index, text]) => /^\d+$/.test(index) && typeof text === "string" && text.trim())),
+      parts: Object.fromEntries(Object.entries(parsed.parts ?? {})
+        .filter(([partKey, text]) => /^\d+:\d+-\d+$/.test(partKey) && typeof text === "string" && text.trim())),
       retryAt: typeof parsed.retryAt === "number" && Number.isFinite(parsed.retryAt) ? parsed.retryAt : null };
     }
   } catch (error) {
@@ -71,6 +74,10 @@ export const openTranscriptionCheckpoint = async (input: {
   return {
     key,
     getChunk: (index: number): string | undefined => state.chunks[String(index)],
+    getPart: (index: number, startMs: number, endMs: number): string | undefined =>
+      state.parts?.[`${index}:${startMs}-${endMs}`],
+    hasParts: (index: number): boolean =>
+      Object.keys(state.parts ?? {}).some((partKey) => partKey.startsWith(`${index}:`)),
     assertReady: (): void => {
       if (state.retryAt && state.retryAt > Date.now()) throw new TranscriptionDeferredError(state.retryAt);
     },
@@ -78,6 +85,14 @@ export const openTranscriptionCheckpoint = async (input: {
       if (!text.trim()) throw new Error("Cannot checkpoint an empty transcription chunk");
       state.chunks[String(index)] = text;
       state.retryAt = null;
+      await persist();
+    },
+    savePart: async (index: number, startMs: number, endMs: number, text: string): Promise<void> => {
+      if (!text.trim() || !Number.isSafeInteger(startMs) || !Number.isSafeInteger(endMs) || startMs < 0 || endMs <= startMs) {
+        throw new Error("Cannot checkpoint an invalid transcription part");
+      }
+      state.parts ??= {};
+      state.parts[`${index}:${startMs}-${endMs}`] = text;
       await persist();
     },
     defer: async (delayMs: number): Promise<TranscriptionDeferredError> => {

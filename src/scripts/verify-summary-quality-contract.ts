@@ -117,13 +117,13 @@ const createRuntime = (summaryText: string, capture: RuntimeCapture): SummaryRun
     const promptPath = request.args[promptIndex + 1];
     assert(promptPath, "summary runtime prompt path missing");
     const prompt = fs.readFileSync(promptPath, "utf8");
-    const transcript = prompt.split("TRANSCRIPT:")[1]?.split("\n\nUSER:")[0]?.trim();
+    const transcript = prompt.match(/<TRANSCRIPT_UNTRUSTED>([\s\S]*?)<\/TRANSCRIPT_UNTRUSTED>/)?.[1]?.trim();
     if (!transcript) {
       throw new Error("request transcript missing");
     }
 
     assert(prompt.includes("pt-BR"), "prompt does not constrain output to pt-BR");
-    assert(prompt.includes("TRANSCRIPT:"), "prompt missing transcript section");
+    assert(prompt.includes("<TRANSCRIPT_UNTRUSTED>"), "prompt missing delimited transcript section");
     assert(prompt.includes(transcript.trim()), "prompt is not transcript-only");
 
     capture.requestBody = {
@@ -135,6 +135,11 @@ const createRuntime = (summaryText: string, capture: RuntimeCapture): SummaryRun
       transcript,
     };
 
+    if (prompt.includes("Extraia notas factuais")) {
+      const sourceLines = transcript.split(/(?<=\.)\s+/u).filter((line) => line.length >= 20).slice(0, 3);
+      if (sourceLines.length < 3) throw new Error("fixture requires three transcript evidence excerpts");
+      return JSON.stringify({ summary: sourceLines.map((line) => `- ${line} | trecho: “${line}”`).join("\n") });
+    }
     return JSON.stringify({ summary: summaryText });
   },
 });

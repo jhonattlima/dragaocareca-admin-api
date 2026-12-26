@@ -15,10 +15,13 @@ const main = async (): Promise<void> => {
     const options = { root: path.join(root, "checkpoints"), audioPath, model: "test", language: "pt", chunkSeconds: 300 };
     const first = await openTranscriptionCheckpoint(options);
     await first.saveChunk(0, "0:00 Primeiro trecho.");
+    await first.savePart(1, 300_000, 450_000, "5:00 Subparte preservada.");
     const deferred = await first.defer(60_000);
     assert(deferred instanceof TranscriptionDeferredError);
     const recovered = await openTranscriptionCheckpoint(options);
     assert.equal(recovered.getChunk(0), "0:00 Primeiro trecho.");
+    assert.equal(recovered.hasParts(1), true);
+    assert.equal(recovered.getPart(1, 300_000, 450_000), "5:00 Subparte preservada.");
     assert.throws(() => recovered.assertReady(), TranscriptionDeferredError);
     const changedModel = await openTranscriptionCheckpoint({ ...options, model: "different" });
     assert.equal(changedModel.getChunk(0), undefined);

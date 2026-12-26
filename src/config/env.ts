@@ -134,7 +134,7 @@ export const parseHashtagAuthoringConfig = (env: HashtagAuthoringEnv = process.e
     primaryProvider: (env.YOUTUBE_HASHTAG_PRIMARY_PROVIDER ?? env.YOUTUBE_HASHTAG_PROVIDER ?? "gemini").toLowerCase() === "gemini" ? "gemini" : "groq",
     geminiModel: env.YOUTUBE_HASHTAG_GEMINI_MODEL ?? "gemini-3.6-flash",
     groqModel: env.YOUTUBE_HASHTAG_GROQ_MODEL ?? env.EPISODE_SUMMARY_GROQ_MODEL ?? "openai/gpt-oss-120b",
-    geminiPromptVersion: env.YOUTUBE_HASHTAG_GEMINI_PROMPT_VERSION ?? "1",
+    geminiPromptVersion: env.YOUTUBE_HASHTAG_GEMINI_PROMPT_VERSION ?? "3",
     cacheSuccessTtlMs: boundedPositiveInteger(
       env.YOUTUBE_HASHTAG_CACHE_SUCCESS_TTL_MS,
       60 * 60 * 1000,
@@ -315,7 +315,7 @@ export const config = {
     contextSize: Number(process.env.EPISODE_SUMMARY_CONTEXT_SIZE ?? 3072),
     maxTokens: Number(process.env.EPISODE_SUMMARY_MAX_TOKENS ?? 700),
     timeoutMs: Number(process.env.EPISODE_SUMMARY_TIMEOUT_MS ?? 900000),
-    promptVersion: process.env.EPISODE_SUMMARY_PROMPT_VERSION ?? "4",
+    promptVersion: process.env.EPISODE_SUMMARY_PROMPT_VERSION ?? "7",
     geminiApiKey: process.env.GEMINI_API_KEY ?? "",
     geminiModel: process.env.EPISODE_SUMMARY_GEMINI_MODEL ?? "gemini-3.6-flash",
     geminiApiBaseUrl: process.env.GEMINI_API_BASE_URL ?? "https://generativelanguage.googleapis.com/v1beta",
