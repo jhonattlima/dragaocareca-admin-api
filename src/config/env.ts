@@ -134,7 +134,7 @@ export const parseHashtagAuthoringConfig = (env: HashtagAuthoringEnv = process.e
     primaryProvider: (env.YOUTUBE_HASHTAG_PRIMARY_PROVIDER ?? env.YOUTUBE_HASHTAG_PROVIDER ?? "gemini").toLowerCase() === "gemini" ? "gemini" : "groq",
     geminiModel: env.YOUTUBE_HASHTAG_GEMINI_MODEL ?? "gemini-3.6-flash",
     groqModel: env.YOUTUBE_HASHTAG_GROQ_MODEL ?? env.EPISODE_SUMMARY_GROQ_MODEL ?? "openai/gpt-oss-120b",
-    geminiPromptVersion: env.YOUTUBE_HASHTAG_GEMINI_PROMPT_VERSION ?? "2",
+    geminiPromptVersion: env.YOUTUBE_HASHTAG_GEMINI_PROMPT_VERSION ?? "3",
     cacheSuccessTtlMs: boundedPositiveInteger(
       env.YOUTUBE_HASHTAG_CACHE_SUCCESS_TTL_MS,
       60 * 60 * 1000,

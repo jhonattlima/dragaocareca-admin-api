@@ -57,8 +57,6 @@ export type SafeTagErrorCategory =
 export type SuggestedTagCandidate = {
   displayTag: string;
   normalizedTag: string;
-  relevant: boolean;
-  relevanceScore: number;
 };
 
 export type SuggestedTagRetrieval = {
@@ -71,9 +69,7 @@ export type SuggestedTagRetrieval = {
   relevanceLanguage: string;
 };
 
-export type SuggestedTagSuggestion = SuggestedTagRetrieval & {
-  relevanceScore: number;
-};
+export type SuggestedTagSuggestion = SuggestedTagRetrieval;
 
 export type SuggestedTagsDraftState = {
   status: "idle" | "pending" | "processing" | "done" | "unavailable";
@@ -131,9 +127,6 @@ const isSafeTagErrorCategory = (value: unknown): value is SafeTagErrorCategory =
 const boundedAttemptCount = (value: unknown): number =>
   typeof value === "number" && Number.isInteger(value) ? Math.min(20, Math.max(0, value)) : 0;
 
-const boundedScore = (value: unknown): number | null =>
-  typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 100 ? value : null;
-
 const boundedApproximateCount = (value: unknown): number | null =>
   typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 1_000_000 ? value : null;
 
@@ -153,9 +146,9 @@ const normalizeSuggestedTags = (value: unknown, version: number, updatedAt: stri
     ? record.candidates.flatMap((candidate): SuggestedTagCandidate[] => {
         if (!isRecord(candidate)) return [];
         const tag = normalizeHashtagTag(candidate.displayTag ?? candidate.normalizedTag);
-        const relevanceScore = boundedScore(candidate.relevanceScore);
-        if (!tag || typeof candidate.relevant !== "boolean" || relevanceScore == null) return [];
-        return [{ ...tag, relevant: candidate.relevant, relevanceScore }];
+        // Older persisted drafts included an arbitrary model score. Ignore it
+        // and preserve the saved editorial order during normalization.
+        return tag ? [tag] : [];
       })
     : [];
   const normalizeRetrievals = (retrievals: unknown): SuggestedTagRetrieval[] =>
@@ -174,8 +167,7 @@ const normalizeSuggestedTags = (value: unknown, version: number, updatedAt: stri
   const suggestions = Array.isArray(record.suggestions)
     ? record.suggestions.flatMap((suggestion): SuggestedTagSuggestion[] => {
         const normalized = normalizeRetrievals([suggestion])[0];
-        const relevanceScore = isRecord(suggestion) ? boundedScore(suggestion.relevanceScore) : null;
-        return normalized && relevanceScore != null ? [{ ...normalized, relevanceScore }] : [];
+        return normalized ? [normalized] : [];
       })
     : [];
   return {

@@ -266,7 +266,7 @@ export const swaggerSpec = swaggerJsdoc({
           type: "object",
           additionalProperties: false,
           required: ["status", "version", "updatedAt", "startedAt", "finishedAt", "retryAt", "errorCategory", "promptVersion", "suggestions"],
-          description: "Persisted advisory state grounded in the saved summary. It does not trigger generation when read and exposes at most three suggestions.",
+          description: "Persisted advisory hashtag state. Candidate order is the provider's editorial priority based on transcript evidence, not an Instagram reach or popularity estimate. YouTube search counts are separate advisory retrieval metadata. Reading does not trigger generation.",
           properties: {
             status: { type: "string", enum: ["idle", "pending", "processing", "done", "unavailable"] },
             version: { type: "integer", minimum: 0 },
@@ -276,7 +276,8 @@ export const swaggerSpec = swaggerJsdoc({
             retryAt: { type: "string", format: "date-time", nullable: true },
             errorCategory: { type: "string", nullable: true, enum: ["disabled", "missing_credentials", "unauthorized", "quota_exhausted", "rate_limited", "provider_unavailable", "invalid_provider_response"] },
             promptVersion: { type: "string", nullable: true },
-            suggestions: { type: "array", maxItems: 3, items: { allOf: [{ $ref: "#/components/schemas/SuggestedTagRetrieval" }, { type: "object", required: ["relevanceScore"], properties: { relevanceScore: { type: "integer", minimum: 0, maximum: 100 } } }] } },
+            candidates: { type: "array", maxItems: 30, items: { type: "object", additionalProperties: false, required: ["displayTag", "normalizedTag"], properties: { displayTag: { type: "string" }, normalizedTag: { type: "string" } } } },
+            suggestions: { type: "array", maxItems: 3, items: { $ref: "#/components/schemas/SuggestedTagRetrieval" } },
           },
         },
         HashtagLookupResponse: {
@@ -1286,7 +1287,7 @@ export const swaggerSpec = swaggerJsdoc({
         get: {
           tags: ["Episodes"],
           summary: "Read generated summary and persisted hashtag suggestions",
-          description: "Protected no-store snapshot. Reading never starts or regenerates authoring; suggestions are advisory, grounded in the saved summary, and contain at most three sanitized approximate-count records.",
+          description: "Protected no-store snapshot. Reading never starts or regenerates authoring; hashtag candidates are grounded in literal transcript evidence and ordered by editorial content priority. YouTube approximate-count records are separate advisory metadata and do not estimate Instagram reach.",
           security: [{ bearerAuth: [] }],
           parameters: [{ name: "episodeId", in: "path", required: true, schema: { type: "integer", minimum: 1 } }],
           responses: {

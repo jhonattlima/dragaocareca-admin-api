@@ -46,8 +46,6 @@ const assertFixtureIsolation = async (fixture: Fixture): Promise<void> => {
 
 const createCandidates = () => Array.from({ length: 50 }, (_, index) => ({
   tag: `tag${index}`,
-  relevant: index < 30,
-  relevanceScore: index === 1 ? 100 : index === 0 ? 90 : index === 2 ? 85 : index < 30 ? 80 : 50,
   evidence: `Este transcript discute tag${index} como um assunto central recorrente.`,
 }));
 
@@ -72,10 +70,10 @@ const verifyFoundationFocus = async (fixture: Fixture): Promise<void> => {
   assert.equal(schema.normalizeHashtagTag("#two words"), null);
   assert.equal(schema.normalizeEpisodeDraftState({ episodeId: 18, version: 4, status: "done" })?.suggestedTags.status, "idle");
 
-  assert.deepEqual(authoringModule.validateGeminiTagCandidates({ candidates: createCandidates() }).slice(0, 3).map((candidate) => candidate.displayTag), ["#tag1", "#tag0", "#tag2"]);
+  assert.deepEqual(authoringModule.validateGeminiTagCandidates({ candidates: createCandidates() }).slice(0, 3).map((candidate) => candidate.displayTag), ["#tag0", "#tag1", "#tag2"]);
   assert.deepEqual(authoringModule.validateGeminiTagCandidates({ candidates: [] }), []);
   assert.equal(authoringModule.validateGeminiTagCandidates({ candidates: [...createCandidates().slice(0, 49), { ...createCandidates()[0], tag: "tag0" }] }).length, 30);
-  assert.equal(authoringModule.validateGeminiTagCandidates({ candidates: [...createCandidates(), { tag: "tag-extra", relevant: false, relevanceScore: 0 }] }).length, 30);
+  assert.equal(authoringModule.validateGeminiTagCandidates({ candidates: [...createCandidates(), { tag: "tag-extra", evidence: "Este transcript discute tag-extra como assunto central recorrente.", relevanceScore: 0 }] }).length, 30, "legacy numeric scores must not affect candidate admission or order");
   assert.equal(globalThis.fetch !== undefined, true, "the verifier does not replace the runtime network primitive");
 };
 
@@ -149,8 +147,8 @@ const verifyLookupFocus = async (fixture: Fixture): Promise<void> => {
   });
   const authored = await authoring.author(evidenceTranscript, "summary");
   assert.equal(authored.status, "done");
-  assert.equal(lookedUp.length, 3, "automatic authoring must only look up the three highest-confidence candidates");
-  assert.deepEqual(authored.suggestions.map((tag) => tag.displayTag), ["#tag1", "#tag0", "#tag2"], "semantic relevance must outrank approximate search counts");
+  assert.equal(lookedUp.length, 3, "automatic authoring must only look up the first three editorially prioritized candidates");
+  assert.deepEqual(authored.suggestions.map((tag) => tag.displayTag), ["#tag0", "#tag1", "#tag2"], "YouTube approximate search counts must not reorder Instagram candidates");
 
   await Promise.all([service.lookup("#serial-a", "automatic"), service.lookup("#serial-b", "automatic"), service.lookup("#serial-c", "automatic")]);
   assert.equal(maximumActive, 1, "provider lookups must use one serial lane");
