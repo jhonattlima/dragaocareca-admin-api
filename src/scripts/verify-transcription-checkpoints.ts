@@ -99,13 +99,19 @@ const main = async (): Promise<void> => {
         });
         await fs.writeFile(getEpisodeMediaDraftStatePath(waitingId), JSON.stringify(waitingState));
         let observedQuotaWait = false;
+        let observedRetryAt = false;
         const retryDeadline = Date.now() + 5000;
         while (getEpisodeTranscriptionStatus(waitingId).status !== "done" && Date.now() < retryDeadline) {
           const status = getEpisodeTranscriptionStatus(waitingId);
           observedQuotaWait ||= status.status === "pending" && Boolean(status.transcriptError?.includes("automatic retry"));
+          observedRetryAt ||= status.status === "pending"
+            && typeof status.transcriptRetryAt === "string"
+            && Number.isFinite(Date.parse(status.transcriptRetryAt));
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
         assert(observedQuotaWait, "Quota exhaustion must leave the draft pending with its wait message");
+        assert(observedRetryAt, "Quota wait status must expose the durable automatic retry time");
+        assert.equal(getEpisodeTranscriptionStatus(waitingId).transcriptRetryAt, null, "completed transcription must clear its scheduled retry time");
         assert.equal(getEpisodeTranscriptionStatus(waitingId).status, "done", "The worker must resume automatically after quota renewal");
         assert.equal(requests, 6);
       } finally { stopWorker(); }

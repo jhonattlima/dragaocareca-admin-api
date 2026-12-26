@@ -51,10 +51,11 @@ const createCandidates = () => Array.from({ length: 50 }, (_, index) => ({
 
 const verifyFoundationFocus = async (fixture: Fixture): Promise<void> => {
   await assertFixtureIsolation(fixture);
-  const [{ parseHashtagAuthoringConfig }, schema, authoringModule] = await Promise.all([
+  const [{ parseHashtagAuthoringConfig }, schema, authoringModule, evidenceModule] = await Promise.all([
     import("../config/env.js"),
     import("../schemas/episode-draft-state.js"),
     import("../services/episode-hashtag-authoring.service.js"),
+    import("../services/transcript-evidence.service.js"),
   ]);
   const authoringConfig = parseHashtagAuthoringConfig({});
   assert.deepEqual(authoringConfig.retryDelaysMs, [60_000, 300_000, 900_000, 3_600_000]);
@@ -87,6 +88,11 @@ const verifyFoundationFocus = async (fixture: Fixture): Promise<void> => {
   assert.deepEqual(authoringModule.validateGeminiTagCandidates({ candidates: [] }), []);
   assert.equal(authoringModule.validateGeminiTagCandidates({ candidates: [...createCandidates().slice(0, 49), { ...createCandidates()[0], tag: "tag0" }] }).length, 30);
   assert.equal(authoringModule.validateGeminiTagCandidates({ candidates: [...createCandidates(), { tag: "tag-extra", evidence: "Este transcript discute tag-extra como assunto central recorrente.", relevanceScore: 0 }] }).length, 30, "legacy numeric scores must not affect candidate admission or order");
+  const transcript = "0:00 O grupo conversa sobre RPG e jogos independentes da comunidade.";
+  const sources = evidenceModule.sampleTranscriptEvidenceSources(transcript, 1_000);
+  const mapped = authoringModule.resolveProviderEvidence({ candidates: [{ tag: "#rpg", sourceIds: [sources[0]?.id] }] }, sources) as { candidates: Array<{ tag: string; evidence: string }> };
+  assert.equal(mapped.candidates[0]?.evidence, "O grupo conversa sobre RPG e jogos independentes da comunidade.", "provider source IDs must resolve to exact transcript excerpts");
+  assert.deepEqual(authoringModule.validateGeminiTagCandidates(mapped, transcript), [{ displayTag: "#rpg", normalizedTag: "#rpg" }]);
   assert.equal(globalThis.fetch !== undefined, true, "the verifier does not replace the runtime network primitive");
 };
 

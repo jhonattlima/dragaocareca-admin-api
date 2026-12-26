@@ -39,7 +39,9 @@ export type EpisodeDraftStepState = {
   provider?: string | null;
 };
 
-export type TranscriptDraftState = EpisodeDraftStepState;
+export type TranscriptDraftState = EpisodeDraftStepState & {
+  retryAt: string | null;
+};
 
 export type AiSummaryDraftState = EpisodeDraftStepState & {
   summaryFileName: string | null;
@@ -271,6 +273,7 @@ export const createTranscriptDraftState = (overrides: Partial<TranscriptDraftSta
   fileName: overrides.fileName ?? null,
   error: overrides.error ?? null,
   provider: overrides.provider ?? null,
+  retryAt: overrides.retryAt ?? null,
 });
 
 export const createAiSummaryDraftState = (overrides: Partial<AiSummaryDraftState> = {}): AiSummaryDraftState => ({
@@ -325,6 +328,7 @@ export const normalizeEpisodeDraftState = (value: unknown, episodeId?: number): 
           fileName: null,
         }),
         fileName: toNullableString(isRecord(value.transcript) ? value.transcript.fileName : null),
+        retryAt: toNullableString(isRecord(value.transcript) ? value.transcript.retryAt : null),
       }),
       aiSummary: normalizeSummaryStepState(value.aiSummary, {
         version,

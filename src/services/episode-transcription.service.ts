@@ -139,8 +139,11 @@ export type EpisodeTranscriptionStatusSnapshot = {
   transcriptStartedAt: string | null;
   progress: number | null;
   transcriptError: string | null;
+  transcriptRetryAt: string | null;
   provider: string | null;
 };
+
+type TranscriptionTraceContext = { kind: "episode" | "trailer"; episodeId?: number };
 
 const ensureTempRoot = (): void => {
   fs.mkdirSync(tempRoot, { recursive: true });
@@ -231,6 +234,7 @@ const nextDraftState = (
       promptVersion: transcript.promptVersion ?? null,
       fileName: transcriptFileName(episodeId),
       error: error ?? null,
+      retryAt: null,
     },
     aiSummary: current?.aiSummary
       ? {
@@ -559,6 +563,7 @@ export const transcribeAudioWithCloudProvider = async (
   inlineQuotaRetry = false,
   preserveTimestampPrecision = false,
   wordTimings?: Array<{ startSeconds: number; endSeconds: number; text: string }>,
+  trace: TranscriptionTraceContext = { kind: "episode" },
 ): Promise<string> => {
   ensureTempRoot();
   const workingDir = fs.mkdtempSync(path.join(tempRoot, `${provider}-episode-`));
@@ -621,6 +626,7 @@ export const transcribeAudioWithCloudProvider = async (
       if (cachedPart) return cachedPart;
 
       let text: string;
+      const requestStartedAt = Date.now();
       try {
         text = normalizeTranscriptText(await runCloudTranscription(
           input.audioPath,
@@ -630,7 +636,10 @@ export const transcribeAudioWithCloudProvider = async (
           preserveTimestampPrecision,
           wordTimings,
         ));
+        console.info(`[transcription] chunk complete kind=${trace.kind} episode=${trace.episodeId ?? "unknown"} provider=${provider} index=${input.chunkIndex + 1} depth=${input.depth} audioSeconds=${input.chunkSeconds.toFixed(3)} elapsedMs=${Date.now() - requestStartedAt} result=ok`);
       } catch (error) {
+        const result = error instanceof TranscriptionDeferredError ? "quota_wait" : "failed";
+        console.info(`[transcription] chunk complete kind=${trace.kind} episode=${trace.episodeId ?? "unknown"} provider=${provider} index=${input.chunkIndex + 1} depth=${input.depth} audioSeconds=${input.chunkSeconds.toFixed(3)} elapsedMs=${Date.now() - requestStartedAt} result=${result}`);
         const canSplit = checkpoint
           && error instanceof TranscriptionDeferredError
           && error.canSplitAudioQuota
@@ -753,7 +762,8 @@ const transcribeAudio = async (
   provider: TranscriptionProvider = getConfiguredTranscriptionProvider(),
   onProvider?: (provider: TranscriptionProvider) => void,
   isCurrent: () => boolean = () => true,
-): Promise<string> => serializeSpeech(() => transcribeAudioExclusive(audioPath, onProgress, provider, onProvider, isCurrent));
+  trace: TranscriptionTraceContext = { kind: "episode" },
+): Promise<string> => serializeSpeech(() => transcribeAudioExclusive(audioPath, onProgress, provider, onProvider, isCurrent, trace));
 
 const transcribeAudioExclusive = async (
   audioPath: string,
@@ -761,6 +771,7 @@ const transcribeAudioExclusive = async (
   provider: TranscriptionProvider,
   onProvider: ((provider: TranscriptionProvider) => void) | undefined,
   isCurrent: () => boolean,
+  trace: TranscriptionTraceContext,
 ): Promise<string> => {
   if (!isCurrent()) throw new Error("Transcription canceled or superseded");
   if (provider === "gemini") {
@@ -776,7 +787,7 @@ const transcribeAudioExclusive = async (
       onProvider?.("groq");
       onProgress?.(0);
       try {
-        return await transcribeAudioWithCloudProvider(audioPath, "groq", onProgress, isCurrent);
+        return await transcribeAudioWithCloudProvider(audioPath, "groq", onProgress, isCurrent, false, false, undefined, trace);
       } catch (groqError) {
         if (groqError instanceof TranscriptionDeferredError) throw groqError;
         const groqMessage = groqError instanceof Error ? groqError.message : String(groqError);
@@ -785,7 +796,7 @@ const transcribeAudioExclusive = async (
     }
   }
 
-  return transcribeAudioWithCloudProvider(audioPath, provider, onProgress, isCurrent);
+  return transcribeAudioWithCloudProvider(audioPath, provider, onProgress, isCurrent, false, false, undefined, trace);
 };
 
 /** Transcribes an already-resolved immutable media snapshot without touching episode state. */
@@ -798,7 +809,7 @@ export const transcribeTrailerAudioSnapshot = async (
   if (configurationError) throw new Error(configurationError);
   if (requestedProvider === "groq") {
     const wordTimings: Array<{ startSeconds: number; endSeconds: number; text: string }> = [];
-    const rawText = await serializeSpeech(() => transcribeAudioWithCloudProvider(audioPath, "groq", onProgress, undefined, true, true, wordTimings));
+    const rawText = await serializeSpeech(() => transcribeAudioWithCloudProvider(audioPath, "groq", onProgress, undefined, true, true, wordTimings, { kind: "trailer" }));
     const text = normalizeTrailerTranscriptText(rawText);
     for (const word of wordTimings) word.text = canonicalizeTrailerParticipantNames(word.text);
     return {
@@ -812,7 +823,7 @@ export const transcribeTrailerAudioSnapshot = async (
   let provider: TranscriptionProvider = requestedProvider;
   const text = await transcribeAudio(audioPath, onProgress, requestedProvider, (activeProvider) => {
     provider = activeProvider;
-  });
+  }, undefined, { kind: "trailer" });
   const normalizedText = normalizeTrailerTranscriptText(text);
   return {
     text: normalizedText,
@@ -962,7 +973,7 @@ const buildTrailerTranscriptionSegments = async (
 
 const transcribeEpisode = async (episode: EpisodeRow): Promise<string> => {
   const audioPath = await buildAudioPath(episode);
-  const transcript = await transcribeAudio(audioPath);
+  const transcript = await transcribeAudio(audioPath, undefined, undefined, undefined, undefined, { kind: "episode", episodeId: episode.episodeId });
   const transcriptPath = buildTranscriptPath(episode.episodeId);
   await withEpisodeSourceMutationLock(episode.episodeId, async () => {
     fs.mkdirSync(path.dirname(transcriptPath), { recursive: true });
@@ -1029,7 +1040,7 @@ const transcribeDraftEpisodeExclusive = async (episodeId: number, version: numbe
       providerState.transcript.provider = nextProvider;
       providerState.transcript.progress = 0;
       writeDraftState(episodeId, providerState);
-    }, () => isDraftStateCurrent(episodeId, version));
+    }, () => isDraftStateCurrent(episodeId, version), { kind: "episode", episodeId });
 
     if (!isDraftStateCurrent(episodeId, version)) {
       return;
@@ -1069,6 +1080,7 @@ const transcribeDraftEpisodeExclusive = async (episodeId: number, version: numbe
         const waiting = nextDraftState(episodeId, "pending", version, error.message);
         waiting.transcript.provider = activeProvider;
         waiting.transcript.progress = getCurrentDraftState(episodeId)?.transcript.progress ?? 0;
+        waiting.transcript.retryAt = new Date(error.retryAt).toISOString();
         await writeDraftStateAsync(episodeId, waiting);
         console.info(`[transcription] waiting episode=${episodeId} retryAt=${new Date(error.retryAt).toISOString()}`);
         return;
@@ -1213,6 +1225,7 @@ export const getEpisodeTranscriptionStatus = (episodeId: number): EpisodeTranscr
       transcriptStartedAt: draft.transcript.startedAt ?? null,
       progress: draft.transcript.progress ?? (draft.transcript.status === "done" ? 100 : null),
       transcriptError: draft.transcript.error ?? null,
+      transcriptRetryAt: draft.transcript.retryAt ?? null,
       provider: draft.transcript.provider ?? null,
     };
   }
@@ -1225,6 +1238,7 @@ export const getEpisodeTranscriptionStatus = (episodeId: number): EpisodeTranscr
       transcriptStartedAt: null,
       progress: episode.transcriptStatus === "done" ? 100 : null,
       transcriptError: episode.transcriptError ?? null,
+      transcriptRetryAt: null,
       provider: draft?.transcript.provider ?? null,
     };
   }
@@ -1237,6 +1251,7 @@ export const getEpisodeTranscriptionStatus = (episodeId: number): EpisodeTranscr
       transcriptStartedAt: null,
       progress: null,
       transcriptError: null,
+      transcriptRetryAt: null,
       provider: null,
     };
   }
@@ -1248,6 +1263,7 @@ export const getEpisodeTranscriptionStatus = (episodeId: number): EpisodeTranscr
     transcriptStartedAt: draft.transcript.startedAt ?? null,
     progress: draft.transcript.progress ?? (draft.transcript.status === "done" ? 100 : null),
     transcriptError: draft.transcript.error ?? null,
+    transcriptRetryAt: draft.transcript.retryAt ?? null,
     provider: draft.transcript.provider ?? null,
   };
 };
