@@ -306,23 +306,24 @@ const runGeminiSuccessCase = async (): Promise<void> => {
     }
     assert(body.generationConfig?.thinkingConfig?.thinkingLevel === "low", "Gemini thinking level missing");
     assert(body.generationConfig?.responseFormat?.text?.mimeType === "APPLICATION_JSON", "Gemini JSON response format missing");
-    assert("summary" in (body.generationConfig?.responseFormat?.text?.schema?.properties ?? {}), "Gemini summary schema missing");
-    const responseSummary = evidencePrompt
+    const schemaProperties = body.generationConfig?.responseFormat?.text?.schema?.properties ?? {};
+    assert(evidencePrompt ? "notes" in schemaProperties : "summary" in schemaProperties, "Gemini response schema missing");
+    const responsePayload = evidencePrompt
       ? (() => {
           const evidenceSources = prompt.match(/<TRANSCRIPT_SOURCES_UNTRUSTED>([\s\S]*?)<\/TRANSCRIPT_SOURCES_UNTRUSTED>/u)?.[1] ?? "";
           const sources = [...evidenceSources.matchAll(/^\[(E\d+)\](?:\s+\d{1,3}:\d{2}(?::\d{2})?)?\s+(.+)$/gmu)]
             .slice(0, 3)
             .map((match) => ({ id: match[1], text: match[2] }));
-          return JSON.stringify({ notes: sources.map(({ id, text }) => ({ claim: text, sourceIds: [id] })) });
+          return { notes: sources.map(({ id, text }) => ({ claim: text, sourceIds: [id] })) };
         })()
-      : summary;
+      : { summary };
     if (!evidencePrompt) {
       assert(prompt.includes("OBJETIVO EDITORIAL E SEO"), "Gemini prompt missing SEO instructions");
       assert(prompt.includes("REGRAS DE FIDELIDADE"), "Gemini prompt missing fidelity instructions");
       assert(prompt.includes("REFERENCIA DE ESTILO DO FEED DE PRODUCAO"), "Gemini prompt missing feed style reference");
       assert(prompt.includes("Destaques do episódio"), "Gemini prompt missing production highlights format");
     }
-    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ summary: responseSummary }) }] } }] }), {
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(responsePayload) }] } }] }), {
       status: 200,
       headers: { "content-type": "application/json" },
     });
