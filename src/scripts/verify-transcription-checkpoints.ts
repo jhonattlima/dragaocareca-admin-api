@@ -117,6 +117,8 @@ const main = async (): Promise<void> => {
 
       const adaptiveRequests: string[] = [];
       let deferredRightPart = false;
+      const adaptiveAudioPath = path.join(root, "adaptive-quota-audio.mp3");
+      await execute("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=777:sample_rate=16000", "-t", "301", adaptiveAudioPath]);
       globalThis.fetch = async (_url, init) => {
         const file = (init?.body as FormData).get("file") as File;
         const fileName = file.name;
@@ -144,16 +146,16 @@ const main = async (): Promise<void> => {
         throw new Error(`Unexpected adaptive transcription file: ${fileName}`);
       };
 
-      await assert.rejects(transcribeSnapshot(otherAudio), TranscriptionDeferredError);
+      await assert.rejects(transcribeSnapshot(adaptiveAudioPath), TranscriptionDeferredError);
       assert.deepEqual(adaptiveRequests, [
         "chunk_0001.wav",
         "chunk_0_depth_1_adaptive_left.wav",
         "chunk_0_depth_1_adaptive_right.wav",
       ], "a partial-quota response should split the original chunk and preserve the successful left subpart");
-      await assert.rejects(transcribeSnapshot(otherAudio), TranscriptionDeferredError);
+      await assert.rejects(transcribeSnapshot(adaptiveAudioPath), TranscriptionDeferredError);
       assert.equal(adaptiveRequests.length, 3, "retry must respect the persisted cooldown before using Groq again");
       await new Promise((resolve) => setTimeout(resolve, 1100));
-      const adaptiveResult = await transcribeSnapshot(otherAudio);
+      const adaptiveResult = await transcribeSnapshot(adaptiveAudioPath);
       assert(adaptiveResult.text.includes("0:00 Bloco inicial."));
       assert(adaptiveResult.text.includes("1:40 Bloco esquerdo."));
       assert(adaptiveResult.text.includes("2:30 Bloco direito."));
