@@ -265,7 +265,7 @@ export const swaggerSpec = swaggerJsdoc({
         SuggestedTagsSnapshot: {
           type: "object",
           additionalProperties: false,
-          required: ["status", "version", "updatedAt", "startedAt", "finishedAt", "retryAt", "errorCategory", "promptVersion", "suggestions"],
+          required: ["status", "version", "updatedAt", "startedAt", "finishedAt", "retryAt", "errorCategory", "promptVersion", "candidates", "suggestions"],
           description: "Persisted advisory hashtag state. Candidate order is the provider's editorial priority based on transcript evidence, not an Instagram reach or popularity estimate. YouTube search counts are separate advisory retrieval metadata. Reading does not trigger generation.",
           properties: {
             status: { type: "string", enum: ["idle", "pending", "processing", "done", "unavailable"] },

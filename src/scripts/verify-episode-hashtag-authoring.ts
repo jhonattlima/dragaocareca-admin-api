@@ -69,6 +69,19 @@ const verifyFoundationFocus = async (fixture: Fixture): Promise<void> => {
   assert.deepEqual(schema.normalizeHashtagTag("  #RPG  "), { displayTag: "#rpg", normalizedTag: "#rpg" });
   assert.equal(schema.normalizeHashtagTag("#two words"), null);
   assert.equal(schema.normalizeEpisodeDraftState({ episodeId: 18, version: 4, status: "done" })?.suggestedTags.status, "idle");
+  const legacyDraft = schema.normalizeEpisodeDraftState({
+    episodeId: 18,
+    version: 4,
+    transcript: {},
+    aiSummary: {},
+    suggestedTags: {
+      status: "done",
+      candidates: [{ displayTag: "#rpg", normalizedTag: "#rpg", relevant: true, relevanceScore: 100 }],
+      suggestions: [{ displayTag: "#rpg", normalizedTag: "#rpg", approximateCount: 10, retrievedAt: "2026-08-14T00:00:00.000Z", cacheStatus: "miss", regionCode: "BR", relevanceLanguage: "pt", relevanceScore: 100 }],
+    },
+  });
+  assert.deepEqual(legacyDraft?.suggestedTags.candidates, [{ displayTag: "#rpg", normalizedTag: "#rpg" }]);
+  assert.deepEqual(legacyDraft?.suggestedTags.suggestions, [{ displayTag: "#rpg", normalizedTag: "#rpg", approximateCount: 10, retrievedAt: "2026-08-14T00:00:00.000Z", cacheStatus: "miss", regionCode: "BR", relevanceLanguage: "pt" }]);
 
   assert.deepEqual(authoringModule.validateGeminiTagCandidates({ candidates: createCandidates() }).slice(0, 3).map((candidate) => candidate.displayTag), ["#tag0", "#tag1", "#tag2"]);
   assert.deepEqual(authoringModule.validateGeminiTagCandidates({ candidates: [] }), []);
