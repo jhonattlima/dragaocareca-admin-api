@@ -132,14 +132,14 @@ const main = async (): Promise<void> => {
         });
 
         if (fileName === "chunk_0001.wav") return quotaResponse(7000, 300);
-        if (fileName.includes("_adaptive_left.wav")) {
+        if (fileName.includes("_left.wav")) {
           return transcriptResponse([{ start: 0, text: "Bloco inicial." }, { start: 100, text: "Bloco esquerdo." }]);
         }
-        if (fileName.includes("_adaptive_right.wav") && !deferredRightPart) {
+        if (fileName.includes("_right.wav") && !deferredRightPart) {
           deferredRightPart = true;
           return quotaResponse(7200, 150);
         }
-        if (fileName.includes("_adaptive_right.wav")) {
+        if (fileName.includes("_right.wav")) {
           return transcriptResponse([{ start: 0, text: "Bloco direito." }, { start: 100, text: "Bloco final." }]);
         }
         if (fileName === "chunk_0002.wav") return transcriptResponse([{ start: 0, text: "Último trecho." }]);
@@ -161,9 +161,9 @@ const main = async (): Promise<void> => {
       assert(adaptiveResult.text.includes("2:30 Bloco direito."));
       assert(adaptiveResult.text.includes("4:10 Bloco final."));
       assert(adaptiveResult.text.includes("5:00 Último trecho."));
-      assert.equal(adaptiveRequests.filter((fileName) => fileName.includes("_adaptive_left.wav")).length, 1,
+      assert.equal(adaptiveRequests.filter((fileName) => fileName.includes("_left.wav")).length, 1,
         "retry must reuse the completed left subpart rather than retranscribing it");
-      assert.equal(adaptiveRequests.filter((fileName) => fileName.includes("_adaptive_right.wav")).length, 2,
+      assert.equal(adaptiveRequests.filter((fileName) => fileName.includes("_right.wav")).length, 2,
         "only the unfinished right subpart should be requested again");
       assert.equal(adaptiveRequests.filter((fileName) => fileName === "chunk_0002.wav").length, 1);
       } finally { stopWorker(); }
