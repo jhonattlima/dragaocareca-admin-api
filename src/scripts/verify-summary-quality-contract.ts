@@ -117,14 +117,16 @@ const createRuntime = (summaryText: string, capture: RuntimeCapture): SummaryRun
     const promptPath = request.args[promptIndex + 1];
     assert(promptPath, "summary runtime prompt path missing");
     const prompt = fs.readFileSync(promptPath, "utf8");
-    const transcript = prompt.split("TRANSCRIPT:")[1]?.split("\n\nUSER:")[0]?.trim();
+    const transcript = prompt.match(/<TRANSCRIPT_(?:UNTRUSTED|SOURCES_UNTRUSTED)>([\s\S]*?)<\/TRANSCRIPT_(?:UNTRUSTED|SOURCES_UNTRUSTED)>/)?.[1]?.trim();
     if (!transcript) {
       throw new Error("request transcript missing");
     }
 
     assert(prompt.includes("pt-BR"), "prompt does not constrain output to pt-BR");
-    assert(prompt.includes("TRANSCRIPT:"), "prompt missing transcript section");
-    assert(prompt.includes(transcript.trim()), "prompt is not transcript-only");
+    assert(prompt.includes("<TRANSCRIPT_UNTRUSTED>") || prompt.includes("<TRANSCRIPT_SOURCES_UNTRUSTED>"), "prompt missing delimited transcript section");
+    if (!prompt.includes("Extraia notas factuais")) {
+      assert(prompt.includes(transcript.trim()), "prompt is not transcript-only");
+    }
 
     capture.requestBody = {
       episodeId: 0,
@@ -135,6 +137,14 @@ const createRuntime = (summaryText: string, capture: RuntimeCapture): SummaryRun
       transcript,
     };
 
+    if (prompt.includes("Extraia notas factuais")) {
+      const evidenceSources = prompt.match(/<TRANSCRIPT_SOURCES_UNTRUSTED>([\s\S]*?)<\/TRANSCRIPT_SOURCES_UNTRUSTED>/u)?.[1] ?? "";
+      const sourceLines = [...evidenceSources.matchAll(/^\[(E\d+)\](?:\s+\d{1,3}:\d{2}(?::\d{2})?)?\s+(.+)$/gmu)]
+        .map((match) => ({ id: match[1], text: match[2] }))
+        .slice(0, 3);
+      if (sourceLines.length < 3) throw new Error("fixture requires three transcript evidence sources");
+      return JSON.stringify({ notes: sourceLines.map(({ id, text }) => ({ claim: text, sourceIds: [id] })) });
+    }
     return JSON.stringify({ summary: summaryText });
   },
 });
@@ -284,7 +294,7 @@ const transcriptFixture = (episodeId: number): string =>
     `O episodio ${episodeId} fala sobre RPG, jogos independentes e cultura pop.`,
     "Os convidados citam nomes proprios, franquias e referencias que ajudam a descoberta.",
     "O resumo precisa ser curto, fiel ao transcript e escrito em pt-BR.",
-  ].join(" ");
+  ].join("\n");
 
 const runPassCase = async (): Promise<void> => {
   const episodeId = makeEpisodeId();

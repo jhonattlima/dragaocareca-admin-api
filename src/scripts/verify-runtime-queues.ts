@@ -32,15 +32,34 @@ async function main() {
   const service = createEpisodeSummaryService({
     hashtagAuthoring: { async author() { tagCalls++; return { status: "done", errorCategory: null, retryAt: null, candidates: [], retrievals: [], suggestions: [] }; } },
     summaryConfig: { ...config.summary, enabled: true, provider: "llama", primaryProvider: "llama", command: process.execPath, modelPath: model },
-    runtime: { async execute() {
+    runtime: { async execute(request) {
       providerCalls++;
+      const promptIndex = request.args.indexOf("-f");
+      assert.notEqual(promptIndex, -1, "summary runtime prompt argument missing");
+      const promptPath = request.args[promptIndex + 1];
+      assert.ok(promptPath, "summary runtime prompt file missing");
+      const prompt = fs.readFileSync(promptPath, "utf8");
+      if (prompt.includes("Extraia notas factuais")) {
+        const evidenceSources = prompt.match(/<TRANSCRIPT_SOURCES_UNTRUSTED>([\s\S]*?)<\/TRANSCRIPT_SOURCES_UNTRUSTED>/)?.[1] ?? "";
+        const sources = [...evidenceSources.matchAll(/^\[(E\d+)\](?:\s+\d{1,3}:\d{2}(?::\d{2})?)?\s+(.+)$/gmu)]
+          .map((match) => ({ id: match[1], text: match[2] }))
+          .slice(0, 3);
+        assert.equal(sources.length, 3, "summary fixture needs three evidence sources");
+        return JSON.stringify({ summary: JSON.stringify({ notes: sources.map(({ id, text }) => ({ claim: text, sourceIds: [id] })) }) });
+      }
+      const transcript = prompt.match(/<TRANSCRIPT_UNTRUSTED>([\s\S]*?)<\/TRANSCRIPT_UNTRUSTED>/)?.[1]?.trim();
+      assert.ok(transcript, "summary runtime transcript missing");
       return JSON.stringify({ summary: "🎧 No episódio de hoje do Dragão Careca:\n\nComo RPG, games e cultura pop podem se encontrar na mesma conversa?\n\nNeste episódio, a guilda discute RPG, games e cultura pop com nomes e referências claras. A conversa mantém o foco em assuntos concretos, sem transformar termos pesquisáveis em keyword stuffing. É uma descrição para quem procura o episódio por temas nerds e referências citadas no papo.\n\n📜 Destaques do episódio:\n• RPG, games e cultura pop\n• nomes e referências citadas\n• termos concretos para busca\n\n🎮 Se você gosta de RPG, games e cultura pop, este episódio é pra você." });
     } },
   });
   if (mode === "http") {
     const transcript = media.getEpisodeMediaDraftTranscriptPath(123);
     fs.mkdirSync(path.dirname(transcript), { recursive: true });
-    fs.writeFileSync(transcript, "Conversa sobre RPG, games e cultura pop, com referências concretas.");
+    fs.writeFileSync(transcript, [
+      "A conversa apresenta RPG, games e cultura pop.",
+      "Os participantes comentam referências concretas e franquias conhecidas.",
+      "O episódio aproxima jogos independentes e narrativas da comunidade.",
+    ].join("\n"));
     assert.equal((await service.queueDraftEpisodeSummary(123)).queued, true);
     await new Promise((resolve) => setTimeout(resolve, 30));
     assert.equal(providerCalls, 0);

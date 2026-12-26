@@ -95,9 +95,20 @@ if (!prompt.includes("pt-BR")) {
   process.exit(1);
 }
 
-if (!prompt.includes("TRANSCRIPT:") || !prompt.split("TRANSCRIPT:")[1].trim()) {
+const transcript = prompt.match(/<TRANSCRIPT_UNTRUSTED>([\\s\\S]*?)<\\/TRANSCRIPT_UNTRUSTED>/)?.[1]?.trim();
+const evidenceSources = prompt.match(/<TRANSCRIPT_SOURCES_UNTRUSTED>([\\s\\S]*?)<\\/TRANSCRIPT_SOURCES_UNTRUSTED>/)?.[1]?.trim();
+if (!transcript && !evidenceSources) {
   console.error("missing transcript");
   process.exit(1);
+}
+
+if (prompt.includes("Extraia notas factuais")) {
+  const sources = [...evidenceSources.matchAll(/^\\[(E\\d+)\\](?:\\s+\\d{1,3}:\\d{2}(?::\\d{2})?)?\\s+(.+)$/gmu)]
+    .slice(0, 3)
+    .map((match) => ({ id: match[1], text: match[2] }));
+  const summary = JSON.stringify({ notes: sources.map(({ id, text }) => ({ claim: text, sourceIds: [id] })) });
+  process.stdout.write(JSON.stringify({ summary }) + "\\n");
+  process.exit(0);
 }
 
 const summary = [
@@ -169,7 +180,7 @@ const makeTranscriptFixture = (
     `Episodio ${episodeId} com conversa sobre RPG, games e cultura pop.`,
     "Os convidados citam franquias, nomes proprios e temas descobriveis para busca.",
     "O resumo precisa ficar curto, fiel ao transcript e em pt-BR.",
-  ].join(" ");
+  ].join("\n");
 
 const runSuccessCase = async (): Promise<void> => {
   const episodeId = randomInt(1_000_000_000, 2_000_000_000);
@@ -186,7 +197,16 @@ const runSuccessCase = async (): Promise<void> => {
         assert(promptPath, "runtime missing prompt file path");
         const prompt = fs.readFileSync(promptPath, "utf8");
         assert(prompt.includes("pt-BR"), "prompt contract missing pt-BR");
-        assert(prompt.includes("TRANSCRIPT:") && prompt.includes("RPG"), "transcript contract missing");
+        assert((prompt.includes("<TRANSCRIPT_UNTRUSTED>") || prompt.includes("<TRANSCRIPT_SOURCES_UNTRUSTED>")) && prompt.includes("RPG"), "transcript contract missing");
+        if (prompt.includes("Extraia notas factuais")) {
+          const evidenceSources = prompt.match(/<TRANSCRIPT_SOURCES_UNTRUSTED>([\s\S]*?)<\/TRANSCRIPT_SOURCES_UNTRUSTED>/u)?.[1] ?? "";
+          const sources = [...evidenceSources.matchAll(/^\[(E\d+)\](?:\s+\d{1,3}:\d{2}(?::\d{2})?)?\s+(.+)$/gmu)]
+            .slice(0, 3)
+            .map((match) => ({ id: match[1], text: match[2] }));
+          return JSON.stringify({ summary: JSON.stringify({ notes: sources.map(({ id, text }) => ({ claim: text, sourceIds: [id] })) }) });
+        }
+        const transcript = prompt.match(/<TRANSCRIPT_UNTRUSTED>([\s\S]*?)<\/TRANSCRIPT_UNTRUSTED>/)?.[1]?.trim();
+        if (!transcript) throw new Error("transcript section missing from summary prompt");
         return JSON.stringify({
           summary:
             "🎧 No episódio de hoje do Dragão Careca:\n\nComo RPG, games e cultura pop podem se encontrar na mesma conversa?\n\nNeste episódio, a guilda discute RPG, games e cultura pop com nomes e referências claras. A conversa mantém o foco em assuntos concretos, sem transformar termos pesquisáveis em keyword stuffing. É uma descrição para quem procura o episódio por temas nerds e referências citadas no papo.\n\n📜 Destaques do episódio:\n• RPG, games e cultura pop\n• nomes e referências citadas\n• termos concretos para busca\n\n🎮 Se você gosta de RPG, games e cultura pop, este episódio é pra você.",
@@ -278,15 +298,32 @@ const runGeminiSuccessCase = async (): Promise<void> => {
       };
     };
     const prompt = body.contents?.[0]?.parts?.[0]?.text ?? "";
-    assert(prompt.includes("OBJETIVO EDITORIAL E SEO"), "Gemini prompt missing SEO instructions");
-    assert(prompt.includes("REGRAS DE FIDELIDADE"), "Gemini prompt missing fidelity instructions");
-    assert(prompt.includes("REFERENCIA DE ESTILO DO FEED DE PRODUCAO"), "Gemini prompt missing feed style reference");
-    assert(prompt.includes("Destaques do episódio"), "Gemini prompt missing production highlights format");
-    assert(prompt.includes(transcript), "Gemini prompt must contain the complete transcript");
+    const evidencePrompt = prompt.includes("Extraia notas factuais");
+    if (evidencePrompt) {
+      assert(prompt.includes("<TRANSCRIPT_SOURCES_UNTRUSTED>") && prompt.includes("RPG"), "Gemini evidence prompt must contain transcript sources");
+    } else {
+      assert(prompt.includes(transcript), "Gemini prompt must contain the complete transcript");
+    }
     assert(body.generationConfig?.thinkingConfig?.thinkingLevel === "low", "Gemini thinking level missing");
     assert(body.generationConfig?.responseFormat?.text?.mimeType === "APPLICATION_JSON", "Gemini JSON response format missing");
-    assert("summary" in (body.generationConfig?.responseFormat?.text?.schema?.properties ?? {}), "Gemini summary schema missing");
-    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ summary }) }] } }] }), {
+    const schemaProperties = body.generationConfig?.responseFormat?.text?.schema?.properties ?? {};
+    assert(evidencePrompt ? "notes" in schemaProperties : "summary" in schemaProperties, "Gemini response schema missing");
+    const responsePayload = evidencePrompt
+      ? (() => {
+          const evidenceSources = prompt.match(/<TRANSCRIPT_SOURCES_UNTRUSTED>([\s\S]*?)<\/TRANSCRIPT_SOURCES_UNTRUSTED>/u)?.[1] ?? "";
+          const sources = [...evidenceSources.matchAll(/^\[(E\d+)\](?:\s+\d{1,3}:\d{2}(?::\d{2})?)?\s+(.+)$/gmu)]
+            .slice(0, 3)
+            .map((match) => ({ id: match[1], text: match[2] }));
+          return { notes: sources.map(({ id, text }) => ({ claim: text, sourceIds: [id] })) };
+        })()
+      : { summary };
+    if (!evidencePrompt) {
+      assert(prompt.includes("OBJETIVO EDITORIAL E SEO"), "Gemini prompt missing SEO instructions");
+      assert(prompt.includes("REGRAS DE FIDELIDADE"), "Gemini prompt missing fidelity instructions");
+      assert(prompt.includes("REFERENCIA DE ESTILO DO FEED DE PRODUCAO"), "Gemini prompt missing feed style reference");
+      assert(prompt.includes("Destaques do episódio"), "Gemini prompt missing production highlights format");
+    }
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(responsePayload) }] } }] }), {
       status: 200,
       headers: { "content-type": "application/json" },
     });
@@ -317,7 +354,7 @@ const runGeminiSuccessCase = async (): Promise<void> => {
     await waitForStatus(service, episodeId, ["done", "error"]);
     const snapshot = service.getEpisodeDraftSummaryStatus(episodeId);
     assert(snapshot.status === "done", `expected Gemini done status, got ${snapshot.status}`);
-    assert(summaryRequestCount === 1, `expected one Gemini summary request, got ${summaryRequestCount} (total Gemini requests: ${requestCount})`);
+    assert(summaryRequestCount === 2, `expected evidence and summary Gemini requests, got ${summaryRequestCount} (total Gemini requests: ${requestCount})`);
   } finally {
     globalThis.fetch = originalFetch;
     await cleanupEpisodeWorkspace(episodeId);

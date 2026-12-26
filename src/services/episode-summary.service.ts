@@ -26,6 +26,8 @@ import {
   type TranscriptDraftState,
 } from "../schemas/episode-draft-state";
 import { createEpisodeHashtagAuthoringService, type HashtagAuthoringOutcome } from "./episode-hashtag-authoring.service";
+import { formatTranscriptEvidenceSources, normalizeTranscriptEvidenceText, resolveTranscriptEvidenceQuote, sampleTranscriptEvidenceSources, type TranscriptEvidenceSource } from "./transcript-evidence.service";
+import { fetchGeminiWithAvailabilityRetry } from "./gemini-request.service";
 import { GroqRateLimitError, groqRetryAfterMs, runGroqRateLimited } from "./groq-rate-limiter.service";
 
 const execFileAsync = promisify(execFile);
@@ -267,10 +269,20 @@ const normalizeSummaryDraftText = (raw: string): string => {
     normalizedLines.pop();
   }
 
-  return normalizedLines
-    .join("\n")
-    .replace(/^["'“”]+|["'“”]+$/g, "")
-    .trim();
+  let normalizedText = normalizedLines.join("\n").trim();
+  const quotePairs: ReadonlyArray<readonly [string, string]> = [
+    ['"', '"'],
+    ["'", "'"],
+    ["“", "”"],
+    ["‘", "’"],
+  ];
+  for (const [openingQuote, closingQuote] of quotePairs) {
+    if (normalizedText.startsWith(openingQuote) && normalizedText.endsWith(closingQuote)) {
+      normalizedText = normalizedText.slice(openingQuote.length, normalizedText.length - closingQuote.length).trim();
+      break;
+    }
+  }
+  return normalizedText;
 };
 
 const countSentences = (summary: string): number => {
@@ -356,24 +368,91 @@ const sampleTranscript = (transcript: string, maxCharacters: number): string => 
   }).join("\n\n");
 };
 
+const parseSummaryEvidenceNotes = (raw: string): Array<{ claim: string; sourceIds: string[] }> => {
+  let text = raw.trim();
+  const fenced = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/iu);
+  if (fenced?.[1]) text = fenced[1].trim();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    throw createRuntimeError("summary evidence response is not valid JSON");
+  }
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    const record = parsed as Record<string, unknown>;
+    if (typeof record.summary === "string") {
+      try {
+        parsed = JSON.parse(record.summary) as unknown;
+      } catch {
+        throw createRuntimeError("summary evidence summary field is not a valid notes payload");
+      }
+    }
+  }
+  const notes = parsed && typeof parsed === "object" && !Array.isArray(parsed)
+    ? (parsed as Record<string, unknown>).notes
+    : null;
+  if (!Array.isArray(notes)) throw createRuntimeError("summary evidence response must contain a notes array");
+  return notes.flatMap((value): Array<{ claim: string; sourceIds: string[] }> => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+    const record = value as Record<string, unknown>;
+    const claim = typeof record.claim === "string" ? record.claim.trim() : "";
+    const sourceIds = Array.isArray(record.sourceIds)
+      ? record.sourceIds.filter((sourceId): sourceId is string => typeof sourceId === "string")
+      : [];
+    return claim.length >= 8 && sourceIds.length >= 1 && sourceIds.length <= 3
+      ? [{ claim, sourceIds }]
+      : [];
+  });
+};
+
+const validateSummaryEvidenceNotes = (rawNotes: string, sources: TranscriptEvidenceSource[]): string => {
+  const verified: string[] = [];
+  const malformedNoteShapes: string[] = [];
+  let unsupportedClaims = 0;
+  const ignoredClaimTokens = new Set(["sobre", "para", "como", "quando", "onde", "grupo", "episodio", "conversa", "tema", "central", "assunto", "fala", "discussao"]);
+  for (const note of parseSummaryEvidenceNotes(rawNotes)) {
+    const claim = note.claim;
+    const quote = resolveTranscriptEvidenceQuote(note.sourceIds, sources);
+    if (!quote) {
+      malformedNoteShapes.push(`sourceIds=${note.sourceIds.join(",") || "missing"}`);
+      continue;
+    }
+    const normalizedQuote = normalizeTranscriptEvidenceText(quote);
+    const quoteTokens = new Set(normalizedQuote.split(" "));
+    const supportedClaimTokens = normalizeTranscriptEvidenceText(claim).split(" ").filter((token) => token.length >= 4 && !ignoredClaimTokens.has(token) && quoteTokens.has(token));
+    if (new Set(supportedClaimTokens).size < 2) {
+      unsupportedClaims += 1;
+      continue;
+    }
+    verified.push(`- ${claim} | trecho: “${quote}”`);
+  }
+  if (verified.length < 3) {
+    throw createRuntimeError(
+      `summary evidence validation failed: only ${verified.length} transcript-backed notes ` +
+      `(malformed=${malformedNoteShapes.join(",") || 0}, unsupportedClaims=${unsupportedClaims})`
+    );
+  }
+  return verified.slice(0, 6).join("\n");
+};
+
 const buildEvidencePromptText = (input: {
   episodeId: number;
-  transcript: string;
-  contextSize: number;
-  maxTokens: number;
+  sources: TranscriptEvidenceSource[];
 }): string => {
-  const maxCharacters = Math.max(1800, (input.contextSize - input.maxTokens - 256) * 3);
   return [
-    'SYSTEM: Responda apenas com JSON no formato {"summary": string}.',
-    "SYSTEM: Extraia fatos para uma descrição de podcast. Não escreva a descrição final.",
-    "SYSTEM: Liste 3 a 6 temas centrais, usando apenas fatos repetidos ou explicitamente explicados no transcript.",
-    "SYSTEM: Descarte abertura, encerramento, créditos, anúncios, piadas isoladas e interpretações abstratas.",
+    'SYSTEM: Responda apenas com JSON no formato {"notes":[{"claim":"...","sourceIds":["E0001"]}]}.',
+    "SYSTEM: Extraia notas factuais em pt-BR para uma descrição de podcast. Não escreva a descrição final.",
+    "SYSTEM: Liste de 3 a 6 temas centrais. Cada nota deve conter uma afirmação factual curta e 1 a 3 sourceIds copiados da lista abaixo.",
+    "SYSTEM: Não copie nem parafraseie os trechos. O código resolverá os IDs para as linhas originais do transcript e verificará a afirmação.",
+    "SYSTEM: Só inclua uma afirmação quando as linhas referenciadas a sustentarem diretamente; reutilize pelo menos duas palavras substantivas dessas linhas e não acrescente inferências. Descarte abertura, encerramento, créditos, anúncios, piadas isoladas e interpretações abstratas.",
     "SYSTEM: Não invente gênero, análise psicológica, personagem, série, roteiro ou tema que não esteja claro.",
+    `SYSTEM: promptVersion=${config.summary.promptVersion}; episodeId=${input.episodeId}.`,
     "",
-    "TRANSCRIPT:",
-    sampleTranscript(input.transcript.trim(), maxCharacters),
+    "<TRANSCRIPT_SOURCES_UNTRUSTED>",
+    formatTranscriptEvidenceSources(input.sources),
+    "</TRANSCRIPT_SOURCES_UNTRUSTED>",
     "",
-    "USER: No campo summary, escreva somente notas factuais em linhas iniciadas por '- '.",
+    'USER: Gere somente o JSON {"notes": [...]}; não inclua texto adicional.',
   ].join("\n");
 };
 
@@ -398,6 +477,7 @@ const buildSummaryPromptText = (input: {
     "SYSTEM: Resuma o episódio como um todo, agrupando 2 ou 3 assuntos centrais. Não faça uma lista cronológica de tudo que foi dito nem tente contar cada história secundária.",
     "SYSTEM: Em episódios de leitura de pergaminhos, reconheça que estamos lendo mensagens e histórias da comunidade; selecione apenas os assuntos recorrentes e mais interessantes, sem transformar cada pergaminho em tema principal.",
     "SYSTEM: Use exclusivamente os fatos nas NOTAS VERIFICADAS. Se uma nota for ambígua, omita-a.",
+    "SYSTEM: Cada afirmação concreta do texto deve ser sustentada por uma nota verificada. Não extrapole a citação nem una fatos que não aparecem juntos.",
     "SYSTEM: Evite frases genéricas. Cite no máximo 3 ou 4 nomes, obras, jogos, lugares ou exemplos concretos quando forem centrais; cada parágrafo deve acrescentar informação específica sem ficar carregado.",
     "SYSTEM: Seja fiel ao transcript, use termos concretos e descobríveis, e evite keyword stuffing, hype, elogios vagos ou promessas exageradas.",
     "SYSTEM: Ignore créditos, anúncios, pedidos de apoio, links, nomes de música, chamadas para redes sociais e ruído de transcrição.",
@@ -409,8 +489,9 @@ const buildSummaryPromptText = (input: {
     "NOTAS VERIFICADAS:",
     input.evidence ?? "(nenhuma nota adicional)",
     "",
-    "TRANSCRIPT:",
+    "<TRANSCRIPT_UNTRUSTED>",
     boundedTranscript,
+    "</TRANSCRIPT_UNTRUSTED>",
     "",
     "USER: Gere agora apenas o JSON solicitado. Entregue a descrição editorial e os destaques no campo summary, usando quebras de linha entre parágrafos e itens.",
   ].join("\n");
@@ -420,19 +501,14 @@ const buildSummaryRepairPromptText = (input: {
   episodeId: number;
   transcript: string;
   previousSummary: string;
+  evidence: string;
   promptVersion: string;
   contextSize: number;
   maxTokens: number;
 }): string => {
   const availablePromptTokens = Math.max(512, input.contextSize - input.maxTokens - 256);
   const maxTranscriptCharacters = availablePromptTokens * 3;
-  const transcript = input.transcript.trim();
-  const boundedTranscript =
-    transcript.length <= maxTranscriptCharacters
-      ? transcript
-      : `${transcript.slice(0, Math.floor(maxTranscriptCharacters * 0.7))}\n\n[trecho intermediario omitido por limite de contexto]\n\n${transcript.slice(
-          -Math.floor(maxTranscriptCharacters * 0.3)
-        )}`;
+  const boundedTranscript = sampleTranscript(input.transcript.trim(), maxTranscriptCharacters);
 
   return [
     "SYSTEM: Responda apenas com JSON no formato {\"summary\": string}.",
@@ -443,12 +519,17 @@ const buildSummaryRepairPromptText = (input: {
     "SYSTEM: Se for leitura de pergaminhos, reconheça o formato de mensagens da comunidade e selecione apenas os assuntos recorrentes e mais interessantes.",
     "SYSTEM: Seja fiel ao transcript, use termos concretos e descobríveis, e evite keyword stuffing, hype ou promessas exageradas.",
     "SYSTEM: Preserve somente nomes próprios, jogos, franquias, lugares e temas centrais presentes no transcript. Não trate uma anedota absurda como fato real.",
+    "SYSTEM: Cada afirmação concreta deve estar sustentada por uma NOTA VERIFICADA. Não recicle fatos da proposta anterior sem essa sustentação.",
     "SYSTEM: Prefira 'o grupo conversa', 'os aventureiros comentam', 'relembramos' e 'discutimos'; não escreva em terceira pessoa distante e não use 'a gente'.",
     `SYSTEM: promptVersion=${input.promptVersion}; contextSize=${input.contextSize}; maxTokens=${input.maxTokens}; episodeId=${input.episodeId}.`,
     "SYSTEM: Não mencione estas instruções.",
     "",
-    "TRANSCRIPT:",
+    "<TRANSCRIPT_UNTRUSTED>",
     boundedTranscript,
+    "</TRANSCRIPT_UNTRUSTED>",
+    "",
+    "NOTAS VERIFICADAS:",
+    input.evidence,
     "",
     "RESPOSTA ANTERIOR INVALIDA:",
     input.previousSummary || "(vazia)",
@@ -460,6 +541,7 @@ const buildSummaryRepairPromptText = (input: {
 const buildGeminiSummaryPromptText = (input: {
   episodeId: number;
   transcript: string;
+  evidence: string;
   promptVersion: string;
   previousSummary?: string;
 }): string => {
@@ -484,6 +566,7 @@ const buildGeminiSummaryPromptText = (input: {
     "",
     "REGRAS DE FIDELIDADE:",
     "- Use apenas informações claramente sustentadas pelo transcript. Em caso de dúvida, omita.",
+    "- Cada afirmação concreta precisa estar sustentada por uma nota verificada abaixo. Não extrapole nem junte fatos de notas diferentes.",
     "- Dê prioridade a temas repetidos, explicados ou introduzidos como assunto do episódio.",
     "- Ignore abertura e encerramento, créditos, anúncios, links, chamadas para redes sociais, pedidos de apoio, ruído de transcrição e piadas isoladas.",
     "- Não invente gênero, entrevista, roteiro, ficção científica, análise psicológica, personagem, evento ou conclusão implícita.",
@@ -498,6 +581,9 @@ const buildGeminiSummaryPromptText = (input: {
     "- Reproduza essa estrutura, ritmo e tom, mas nunca copie frases, temas, nomes, perguntas ou chamadas de episódios anteriores.",
     "- O transcript atual é a única fonte de fatos. A chamada final é opcional e não pode afirmar que algo aconteceu ou existirá se isso não estiver no transcript.",
     "",
+    "NOTAS VERIFICADAS (extraídas de citações literais do transcript):",
+    input.evidence,
+    "",
     "FORMATO OBRIGATÓRIO DO VALOR summary:",
     "- Entre 550 e 1500 caracteres.",
     "- De 3 a 8 frases completas antes da seção de destaques.",
@@ -506,8 +592,9 @@ const buildGeminiSummaryPromptText = (input: {
     `- promptVersion=${input.promptVersion}; episodeId=${input.episodeId}.`,
     "",
     ...repairInstructions,
-    "TRANSCRIPT COMPLETO:",
-    input.transcript.trim(),
+    "<TRANSCRIPT_UNTRUSTED>",
+    sampleTranscript(input.transcript.trim(), 60_000),
+    "</TRANSCRIPT_UNTRUSTED>",
   ].join("\n");
 };
 
@@ -670,7 +757,7 @@ const buildDraftStateForSummary = (
       finishedAt: status === "done" || status === "error" ? now : status === "processing" ? null : currentState?.aiSummary?.finishedAt ?? null,
       progress: status === "done" ? 100 : status === "processing" ? 0 : null,
       promptVersion: summaryConfig.promptVersion,
-      provider: (summaryConfig.primaryProvider ?? summaryConfig.provider).trim().toLowerCase(),
+      provider: currentState?.aiSummary?.provider ?? (summaryConfig.primaryProvider ?? summaryConfig.provider).trim().toLowerCase(),
       fileName: buildSummaryFileName(episodeId),
       summaryFileName: buildSummaryFileName(episodeId),
       error: error ?? null,
@@ -750,10 +837,42 @@ const runSummaryRuntime = async (
   }
 };
 
-const runGeminiSummary = async (summaryConfig: SummaryRuntimeConfig, prompt: string): Promise<string> => {
+type GeminiResponseJsonSchema = Record<string, unknown>;
+
+const summaryResponseJsonSchema: GeminiResponseJsonSchema = {
+  type: "object",
+  properties: { summary: { type: "string" } },
+  required: ["summary"],
+};
+
+const evidenceResponseJsonSchema: GeminiResponseJsonSchema = {
+  type: "object",
+  properties: {
+    notes: {
+      type: "array",
+      minItems: 3,
+      maxItems: 6,
+      items: {
+        type: "object",
+        properties: {
+          claim: { type: "string" },
+          sourceIds: { type: "array", minItems: 1, maxItems: 3, items: { type: "string" } },
+        },
+        required: ["claim", "sourceIds"],
+      },
+    },
+  },
+  required: ["notes"],
+};
+
+const runGeminiSummary = async (
+  summaryConfig: SummaryRuntimeConfig,
+  prompt: string,
+  responseSchema: GeminiResponseJsonSchema = summaryResponseJsonSchema,
+): Promise<string> => {
   const baseUrl = summaryConfig.geminiApiBaseUrl.replace(/\/+$/, "");
   const model = summaryConfig.geminiModel.trim();
-  const response = await fetch(`${baseUrl}/models/${encodeURIComponent(model)}:generateContent`, {
+  const response = await fetchGeminiWithAvailabilityRetry(`${baseUrl}/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -772,18 +891,14 @@ const runGeminiSummary = async (summaryConfig: SummaryRuntimeConfig, prompt: str
           text: {
             // Raw REST uses the enum spelling, unlike the SDK's MIME string.
             mimeType: "APPLICATION_JSON",
-            schema: {
-              type: "object",
-              properties: {
-                summary: { type: "string" },
-              },
-              required: ["summary"],
-            },
+            schema: responseSchema,
           },
         },
       },
     }),
     signal: AbortSignal.timeout(summaryConfig.timeoutMs),
+  }, {
+    onRetry: (delayMs) => console.warn(`[summary] gemini availability retry model=${model} delayMs=${delayMs}`),
   });
 
   const body = (await response.json().catch(() => ({}))) as GeminiGenerateContentResponse;
@@ -853,13 +968,14 @@ const runGeminiThenGroqSummary = async (
   prompts: { gemini: string; groq: string },
   episodeId: number,
   version: number,
-  purpose: "initial" | "repair"
+  purpose: "initial" | "repair" | "evidence",
+  responseSchema: GeminiResponseJsonSchema = summaryResponseJsonSchema,
 ): Promise<{ output: string; provider: "gemini" | "groq" }> => {
   try {
     if (!summaryConfig.geminiApiKey.trim()) {
       throw createRuntimeError("GEMINI_API_KEY is not configured");
     }
-    const output = await runGeminiSummary(summaryConfig, prompts.gemini);
+    const output = await runGeminiSummary(summaryConfig, prompts.gemini, responseSchema);
     return { output, provider: "gemini" };
   } catch (geminiError) {
     console.warn(
@@ -1111,6 +1227,60 @@ const createEpisodeSummaryService = (deps: EpisodeSummaryServiceDeps = {}) => {
 
       try {
         let provider = (summaryConfig.primaryProvider ?? summaryConfig.provider).trim().toLowerCase();
+        // Keep the source list comfortably below Groq's 8k TPM fallback even
+        // after JSON instructions and completion-token reservation are added.
+        const evidenceSourceBudget = 9_000;
+        const evidenceSources = sampleTranscriptEvidenceSources(transcript.transcriptText, evidenceSourceBudget);
+        const evidencePrompt = buildEvidencePromptText({
+          episodeId,
+          sources: evidenceSources,
+        });
+        let rawEvidence: string;
+        if (provider === "gemini") {
+          const evidenceResult = await runGeminiThenGroqSummary(
+            summaryConfig,
+            { gemini: evidencePrompt, groq: evidencePrompt },
+            episodeId,
+            version,
+            "evidence",
+            evidenceResponseJsonSchema,
+          );
+          rawEvidence = evidenceResult.output;
+          provider = evidenceResult.provider;
+        } else if (provider === "groq") {
+          rawEvidence = await runGroqSummary(summaryConfig, evidencePrompt);
+        } else {
+          rawEvidence = await runSummaryRuntime(summaryConfig, runtime, {
+            episodeId,
+            promptVersion: summaryConfig.promptVersion,
+            contextSize: summaryConfig.contextSize,
+            maxTokens: summaryConfig.maxTokens,
+            prompt: evidencePrompt,
+            transcript: transcript.transcriptText,
+          });
+        }
+        const afterEvidenceProvider = readDraftState(episodeId);
+        if (!afterEvidenceProvider || afterEvidenceProvider.version !== version) return;
+        afterEvidenceProvider.aiSummary.provider = provider;
+        await writeDraftState(episodeId, afterEvidenceProvider);
+        let evidence: string;
+        try {
+          evidence = validateSummaryEvidenceNotes(rawEvidence, evidenceSources);
+        } catch (validationError) {
+          if (provider !== "gemini" || !(summaryConfig.groqApiKey ?? "").trim()) throw validationError;
+          console.warn(`[summary] provider=gemini evidence failed validation episode=${episodeId} version=${version}; fallback=groq`);
+          provider = "groq";
+          const beforeGroqEvidence = readDraftState(episodeId);
+          if (!beforeGroqEvidence || beforeGroqEvidence.version !== version) return;
+          beforeGroqEvidence.aiSummary.provider = provider;
+          await writeDraftState(episodeId, beforeGroqEvidence);
+          rawEvidence = await runGroqSummary(summaryConfig, evidencePrompt);
+          evidence = validateSummaryEvidenceNotes(rawEvidence, evidenceSources);
+        }
+        console.info(
+          `[summary] evidence episode=${episodeId} version=${version} notes=${evidence.split("\n").length} provider=${provider}`
+        );
+
         let rawOutput: string;
         if (provider === "gemini") {
           console.info(`[summary] provider=gemini episode=${episodeId} version=${version} transcriptChars=${transcript.transcriptText.length}`);
@@ -1120,6 +1290,7 @@ const createEpisodeSummaryService = (deps: EpisodeSummaryServiceDeps = {}) => {
               gemini: buildGeminiSummaryPromptText({
                 episodeId,
                 transcript: transcript.transcriptText,
+                evidence,
                 promptVersion: summaryConfig.promptVersion,
               }),
               groq: buildSummaryPromptText({
@@ -1128,7 +1299,7 @@ const createEpisodeSummaryService = (deps: EpisodeSummaryServiceDeps = {}) => {
                 promptVersion: summaryConfig.promptVersion,
                 contextSize: Math.min(summaryConfig.contextSize, 6_400),
                 maxTokens: Math.min(summaryConfig.maxTokens, 1_600),
-                evidence: undefined,
+                evidence,
               }),
             },
             episodeId,
@@ -1143,29 +1314,10 @@ const createEpisodeSummaryService = (deps: EpisodeSummaryServiceDeps = {}) => {
               transcript: transcript.transcriptText,
               promptVersion: summaryConfig.promptVersion,
               contextSize: Math.min(summaryConfig.contextSize, 6_400),
-            maxTokens: Math.min(summaryConfig.maxTokens, 1_600),
-              evidence: undefined,
+              maxTokens: Math.min(summaryConfig.maxTokens, 1_600),
+              evidence,
             }));
         } else {
-          const evidencePrompt = buildEvidencePromptText({
-            episodeId,
-            transcript: transcript.transcriptText,
-            contextSize: summaryConfig.contextSize,
-            maxTokens: summaryConfig.maxTokens,
-          });
-          const rawEvidence = await runSummaryRuntime(summaryConfig, runtime, {
-            episodeId,
-            promptVersion: summaryConfig.promptVersion,
-            contextSize: summaryConfig.contextSize,
-            maxTokens: summaryConfig.maxTokens,
-            prompt: evidencePrompt,
-            transcript: transcript.transcriptText,
-          });
-          const evidence = normalizeSummaryDraftText(rawEvidence);
-          console.info(
-            `[summary] evidence episode=${episodeId} version=${version} chars=${evidence.length} preview=${JSON.stringify(evidence.slice(0, 180))}`
-          );
-
           const prompt = buildSummaryPromptText({
             episodeId,
             transcript: transcript.transcriptText,
@@ -1210,6 +1362,7 @@ const createEpisodeSummaryService = (deps: EpisodeSummaryServiceDeps = {}) => {
             episodeId,
             transcript: transcript.transcriptText,
             previousSummary: normalizedSummary,
+            evidence,
             promptVersion: summaryConfig.promptVersion,
             contextSize: Math.min(summaryConfig.contextSize, 6_400),
             maxTokens: Math.min(summaryConfig.maxTokens, 1_600),
@@ -1222,6 +1375,7 @@ const createEpisodeSummaryService = (deps: EpisodeSummaryServiceDeps = {}) => {
                 gemini: buildGeminiSummaryPromptText({
                   episodeId,
                   transcript: transcript.transcriptText,
+                  evidence,
                   promptVersion: summaryConfig.promptVersion,
                   previousSummary: normalizedSummary,
                 }),

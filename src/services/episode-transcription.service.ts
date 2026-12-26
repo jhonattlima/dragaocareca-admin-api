@@ -139,8 +139,11 @@ export type EpisodeTranscriptionStatusSnapshot = {
   transcriptStartedAt: string | null;
   progress: number | null;
   transcriptError: string | null;
+  transcriptRetryAt: string | null;
   provider: string | null;
 };
+
+type TranscriptionTraceContext = { kind: "episode" | "trailer"; episodeId?: number };
 
 const ensureTempRoot = (): void => {
   fs.mkdirSync(tempRoot, { recursive: true });
@@ -231,6 +234,7 @@ const nextDraftState = (
       promptVersion: transcript.promptVersion ?? null,
       fileName: transcriptFileName(episodeId),
       error: error ?? null,
+      retryAt: null,
     },
     aiSummary: current?.aiSummary
       ? {
@@ -515,7 +519,17 @@ const runCloudTranscription = async (
     const response = inlineQuotaRetry ? await runGroqAudioRequest(request) : await request();
     const body = (await response.json().catch(() => ({}))) as GroqTranscriptionResponse;
     if (response.status === 429) {
-      throw new TranscriptionDeferredError(Date.now() + groqAudioRetryDelayMs(response, body.error?.message));
+      const message = body.error?.message ?? "";
+      const quota = message.match(/Limit\s+(\d+)\s*,\s*Used\s+(\d+)\s*,\s*Requested\s+(\d+)/i);
+      const limit = quota ? Number(quota[1]) : 0;
+      const used = quota ? Number(quota[2]) : 0;
+      const requested = quota ? Number(quota[3]) : 0;
+      const isAudioQuota = /seconds of audio per hour|audio seconds per hour|\bASPH\b/i.test(message);
+      const remainingAudioSeconds = Math.max(0, limit - used);
+      // Split only when Groq reports some usable quota left. If the hour is
+      // exhausted, preserve Retry-After and defer without probing smaller chunks.
+      const canSplitAudioQuota = isAudioQuota && remainingAudioSeconds > 0 && requested > remainingAudioSeconds;
+      throw new TranscriptionDeferredError(Date.now() + groqAudioRetryDelayMs(response, message), canSplitAudioQuota);
     }
     if (!response.ok) throw new Error(`Groq transcription failed (${response.status}): ${body.error?.message ?? "unknown error"}`);
     console.info(`[transcription] provider=groq chunk=${path.basename(wavPath)} chars=${body.text?.length ?? 0}`);
@@ -549,12 +563,14 @@ export const transcribeAudioWithCloudProvider = async (
   inlineQuotaRetry = false,
   preserveTimestampPrecision = false,
   wordTimings?: Array<{ startSeconds: number; endSeconds: number; text: string }>,
+  trace: TranscriptionTraceContext = { kind: "episode" },
 ): Promise<string> => {
   ensureTempRoot();
   const workingDir = fs.mkdtempSync(path.join(tempRoot, `${provider}-episode-`));
   const durationSeconds = await getAudioDurationSeconds(audioPath).catch(() => 0);
   const totalChunks = Math.max(1, Math.ceil((durationSeconds || cloudChunkDurationSeconds) / cloudChunkDurationSeconds));
   const chunkTexts: string[] = [];
+  const minimumAdaptiveChunkSeconds = 15;
 
   try {
     const checkpoint = preserveTimestampPrecision ? null : await openTranscriptionCheckpoint({
@@ -568,6 +584,98 @@ export const transcribeAudioWithCloudProvider = async (
       chunkSeconds: cloudChunkDurationSeconds,
     });
     checkpoint?.assertReady();
+
+    const splitWavChunk = async (input: {
+      sourcePath: string;
+      chunkIndex: number;
+      depth: number;
+      chunkSeconds: number;
+      label: "adaptive" | "resume";
+    }): Promise<{ leftPath: string; rightPath: string; leftSeconds: number; rightSeconds: number }> => {
+      const leftSeconds = Math.floor((input.chunkSeconds / 2) * 1000) / 1000;
+      const rightSeconds = Math.round((input.chunkSeconds - leftSeconds) * 1000) / 1000;
+      if (leftSeconds < minimumAdaptiveChunkSeconds || rightSeconds < minimumAdaptiveChunkSeconds) {
+        throw new Error("Transcription chunk is too small to split safely");
+      }
+      const stem = `chunk_${input.chunkIndex}_depth_${input.depth}_${input.label}`;
+      const leftPath = path.join(workingDir, `${stem}_left.wav`);
+      const rightPath = path.join(workingDir, `${stem}_right.wav`);
+      for (const [outputPath, startSeconds, partSeconds] of [
+        [leftPath, 0, leftSeconds],
+        [rightPath, leftSeconds, rightSeconds],
+      ] as const) {
+        await execFileAsync("ffmpeg", [
+          "-y", "-ss", String(startSeconds), "-i", input.sourcePath, "-t", String(partSeconds),
+          "-ac", "1", "-ar", "16000", "-vn", "-f", "wav", outputPath,
+        ], { maxBuffer: 20 * 1024 * 1024 });
+      }
+      return { leftPath, rightPath, leftSeconds, rightSeconds };
+    };
+
+    const transcribeChunk = async (input: {
+      audioPath: string;
+      chunkIndex: number;
+      absoluteStartSeconds: number;
+      chunkSeconds: number;
+      depth: number;
+    }): Promise<string> => {
+      if (!isCurrent()) throw new Error("Transcription canceled or superseded");
+      const startMs = Math.max(0, Math.round(input.absoluteStartSeconds * 1000));
+      const endMs = Math.max(startMs + 1, Math.round((input.absoluteStartSeconds + input.chunkSeconds) * 1000));
+      const cachedPart = input.depth > 0 ? checkpoint?.getPart(input.chunkIndex, startMs, endMs) : undefined;
+      if (cachedPart) return cachedPart;
+
+      let text: string;
+      const requestStartedAt = Date.now();
+      try {
+        text = normalizeTranscriptText(await runCloudTranscription(
+          input.audioPath,
+          provider,
+          input.absoluteStartSeconds,
+          inlineQuotaRetry,
+          preserveTimestampPrecision,
+          wordTimings,
+        ));
+        console.info(`[transcription] chunk complete kind=${trace.kind} episode=${trace.episodeId ?? "unknown"} provider=${provider} index=${input.chunkIndex + 1} depth=${input.depth} audioSeconds=${input.chunkSeconds.toFixed(3)} elapsedMs=${Date.now() - requestStartedAt} result=ok`);
+      } catch (error) {
+        const result = error instanceof TranscriptionDeferredError ? "quota_wait" : "failed";
+        console.info(`[transcription] chunk complete kind=${trace.kind} episode=${trace.episodeId ?? "unknown"} provider=${provider} index=${input.chunkIndex + 1} depth=${input.depth} audioSeconds=${input.chunkSeconds.toFixed(3)} elapsedMs=${Date.now() - requestStartedAt} result=${result}`);
+        const canSplit = checkpoint
+          && error instanceof TranscriptionDeferredError
+          && error.canSplitAudioQuota
+          && input.chunkSeconds > minimumAdaptiveChunkSeconds * 2
+          && input.depth < 6;
+        if (!canSplit) throw error;
+
+        const split = await splitWavChunk({
+          sourcePath: input.audioPath,
+          chunkIndex: input.chunkIndex,
+          depth: input.depth + 1,
+          chunkSeconds: input.chunkSeconds,
+          label: "adaptive",
+        });
+
+        const leftText = await transcribeChunk({
+          audioPath: split.leftPath,
+          chunkIndex: input.chunkIndex,
+          absoluteStartSeconds: input.absoluteStartSeconds,
+          chunkSeconds: split.leftSeconds,
+          depth: input.depth + 1,
+        });
+        const rightText = await transcribeChunk({
+          audioPath: split.rightPath,
+          chunkIndex: input.chunkIndex,
+          absoluteStartSeconds: input.absoluteStartSeconds + split.leftSeconds,
+          chunkSeconds: split.rightSeconds,
+          depth: input.depth + 1,
+        });
+        text = normalizeTranscriptText(`${leftText}\n${rightText}`);
+      }
+
+      if (input.depth > 0) await checkpoint?.savePart(input.chunkIndex, startMs, endMs, text);
+      return text;
+    };
+
     for (let index = 0; index < totalChunks; index += 1) {
       if (!isCurrent()) throw new Error("Transcription canceled or superseded");
       const cached = checkpoint?.getChunk(index);
@@ -579,16 +687,46 @@ export const transcribeAudioWithCloudProvider = async (
       const chunkPath = path.join(workingDir, `chunk_${String(index + 1).padStart(4, "0")}.wav`);
       const chunkStart = index * cloudChunkDurationSeconds;
       const remainingSeconds = durationSeconds > 0 ? Math.max(durationSeconds - chunkStart, 0) : cloudChunkDurationSeconds;
+      const chunkSeconds = Math.max(1, Math.min(cloudChunkDurationSeconds, remainingSeconds));
       await execFileAsync("ffmpeg", [
-        "-y", "-ss", String(chunkStart), "-i", audioPath, "-t", String(Math.max(1, Math.min(cloudChunkDurationSeconds, remainingSeconds))),
+        "-y", "-ss", String(chunkStart), "-i", audioPath, "-t", String(chunkSeconds),
         "-ac", "1", "-ar", "16000", "-vn", "-f", "wav", chunkPath,
       ], { maxBuffer: 20 * 1024 * 1024 });
 
       let text: string;
       try {
-        text = normalizeTranscriptText(await runCloudTranscription(
-          chunkPath, provider, chunkStart, inlineQuotaRetry, preserveTimestampPrecision, wordTimings,
-        ));
+        if (checkpoint?.hasParts(index) && chunkSeconds > minimumAdaptiveChunkSeconds * 2) {
+          const split = await splitWavChunk({
+            sourcePath: chunkPath,
+            chunkIndex: index,
+            depth: 1,
+            chunkSeconds,
+            label: "resume",
+          });
+          const leftText = await transcribeChunk({
+            audioPath: split.leftPath,
+            chunkIndex: index,
+            absoluteStartSeconds: chunkStart,
+            chunkSeconds: split.leftSeconds,
+            depth: 1,
+          });
+          const rightText = await transcribeChunk({
+            audioPath: split.rightPath,
+            chunkIndex: index,
+            absoluteStartSeconds: chunkStart + split.leftSeconds,
+            chunkSeconds: split.rightSeconds,
+            depth: 1,
+          });
+          text = normalizeTranscriptText(`${leftText}\n${rightText}`);
+        } else {
+          text = await transcribeChunk({
+            audioPath: chunkPath,
+            chunkIndex: index,
+            absoluteStartSeconds: chunkStart,
+            chunkSeconds,
+            depth: 0,
+          });
+        }
       } catch (error) {
         if (error instanceof TranscriptionDeferredError) {
           if (!checkpoint) throw error;
@@ -624,7 +762,8 @@ const transcribeAudio = async (
   provider: TranscriptionProvider = getConfiguredTranscriptionProvider(),
   onProvider?: (provider: TranscriptionProvider) => void,
   isCurrent: () => boolean = () => true,
-): Promise<string> => serializeSpeech(() => transcribeAudioExclusive(audioPath, onProgress, provider, onProvider, isCurrent));
+  trace: TranscriptionTraceContext = { kind: "episode" },
+): Promise<string> => serializeSpeech(() => transcribeAudioExclusive(audioPath, onProgress, provider, onProvider, isCurrent, trace));
 
 const transcribeAudioExclusive = async (
   audioPath: string,
@@ -632,6 +771,7 @@ const transcribeAudioExclusive = async (
   provider: TranscriptionProvider,
   onProvider: ((provider: TranscriptionProvider) => void) | undefined,
   isCurrent: () => boolean,
+  trace: TranscriptionTraceContext,
 ): Promise<string> => {
   if (!isCurrent()) throw new Error("Transcription canceled or superseded");
   if (provider === "gemini") {
@@ -647,7 +787,7 @@ const transcribeAudioExclusive = async (
       onProvider?.("groq");
       onProgress?.(0);
       try {
-        return await transcribeAudioWithCloudProvider(audioPath, "groq", onProgress, isCurrent);
+        return await transcribeAudioWithCloudProvider(audioPath, "groq", onProgress, isCurrent, false, false, undefined, trace);
       } catch (groqError) {
         if (groqError instanceof TranscriptionDeferredError) throw groqError;
         const groqMessage = groqError instanceof Error ? groqError.message : String(groqError);
@@ -656,7 +796,7 @@ const transcribeAudioExclusive = async (
     }
   }
 
-  return transcribeAudioWithCloudProvider(audioPath, provider, onProgress, isCurrent);
+  return transcribeAudioWithCloudProvider(audioPath, provider, onProgress, isCurrent, false, false, undefined, trace);
 };
 
 /** Transcribes an already-resolved immutable media snapshot without touching episode state. */
@@ -669,7 +809,7 @@ export const transcribeTrailerAudioSnapshot = async (
   if (configurationError) throw new Error(configurationError);
   if (requestedProvider === "groq") {
     const wordTimings: Array<{ startSeconds: number; endSeconds: number; text: string }> = [];
-    const rawText = await serializeSpeech(() => transcribeAudioWithCloudProvider(audioPath, "groq", onProgress, undefined, true, true, wordTimings));
+    const rawText = await serializeSpeech(() => transcribeAudioWithCloudProvider(audioPath, "groq", onProgress, undefined, true, true, wordTimings, { kind: "trailer" }));
     const text = normalizeTrailerTranscriptText(rawText);
     for (const word of wordTimings) word.text = canonicalizeTrailerParticipantNames(word.text);
     return {
@@ -683,7 +823,7 @@ export const transcribeTrailerAudioSnapshot = async (
   let provider: TranscriptionProvider = requestedProvider;
   const text = await transcribeAudio(audioPath, onProgress, requestedProvider, (activeProvider) => {
     provider = activeProvider;
-  });
+  }, undefined, { kind: "trailer" });
   const normalizedText = normalizeTrailerTranscriptText(text);
   return {
     text: normalizedText,
@@ -833,7 +973,7 @@ const buildTrailerTranscriptionSegments = async (
 
 const transcribeEpisode = async (episode: EpisodeRow): Promise<string> => {
   const audioPath = await buildAudioPath(episode);
-  const transcript = await transcribeAudio(audioPath);
+  const transcript = await transcribeAudio(audioPath, undefined, undefined, undefined, undefined, { kind: "episode", episodeId: episode.episodeId });
   const transcriptPath = buildTranscriptPath(episode.episodeId);
   await withEpisodeSourceMutationLock(episode.episodeId, async () => {
     fs.mkdirSync(path.dirname(transcriptPath), { recursive: true });
@@ -900,7 +1040,7 @@ const transcribeDraftEpisodeExclusive = async (episodeId: number, version: numbe
       providerState.transcript.provider = nextProvider;
       providerState.transcript.progress = 0;
       writeDraftState(episodeId, providerState);
-    }, () => isDraftStateCurrent(episodeId, version));
+    }, () => isDraftStateCurrent(episodeId, version), { kind: "episode", episodeId });
 
     if (!isDraftStateCurrent(episodeId, version)) {
       return;
@@ -940,6 +1080,7 @@ const transcribeDraftEpisodeExclusive = async (episodeId: number, version: numbe
         const waiting = nextDraftState(episodeId, "pending", version, error.message);
         waiting.transcript.provider = activeProvider;
         waiting.transcript.progress = getCurrentDraftState(episodeId)?.transcript.progress ?? 0;
+        waiting.transcript.retryAt = new Date(error.retryAt).toISOString();
         await writeDraftStateAsync(episodeId, waiting);
         console.info(`[transcription] waiting episode=${episodeId} retryAt=${new Date(error.retryAt).toISOString()}`);
         return;
@@ -1084,6 +1225,7 @@ export const getEpisodeTranscriptionStatus = (episodeId: number): EpisodeTranscr
       transcriptStartedAt: draft.transcript.startedAt ?? null,
       progress: draft.transcript.progress ?? (draft.transcript.status === "done" ? 100 : null),
       transcriptError: draft.transcript.error ?? null,
+      transcriptRetryAt: draft.transcript.retryAt ?? null,
       provider: draft.transcript.provider ?? null,
     };
   }
@@ -1096,6 +1238,7 @@ export const getEpisodeTranscriptionStatus = (episodeId: number): EpisodeTranscr
       transcriptStartedAt: null,
       progress: episode.transcriptStatus === "done" ? 100 : null,
       transcriptError: episode.transcriptError ?? null,
+      transcriptRetryAt: null,
       provider: draft?.transcript.provider ?? null,
     };
   }
@@ -1108,6 +1251,7 @@ export const getEpisodeTranscriptionStatus = (episodeId: number): EpisodeTranscr
       transcriptStartedAt: null,
       progress: null,
       transcriptError: null,
+      transcriptRetryAt: null,
       provider: null,
     };
   }
@@ -1119,6 +1263,7 @@ export const getEpisodeTranscriptionStatus = (episodeId: number): EpisodeTranscr
     transcriptStartedAt: draft.transcript.startedAt ?? null,
     progress: draft.transcript.progress ?? (draft.transcript.status === "done" ? 100 : null),
     transcriptError: draft.transcript.error ?? null,
+    transcriptRetryAt: draft.transcript.retryAt ?? null,
     provider: draft.transcript.provider ?? null,
   };
 };
