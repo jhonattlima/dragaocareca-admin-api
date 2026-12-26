@@ -59,7 +59,7 @@ async function main() {
       "A conversa apresenta RPG, games e cultura pop.",
       "Os participantes comentam referências concretas e franquias conhecidas.",
       "O episódio aproxima jogos independentes e narrativas da comunidade.",
-    ].join(" "));
+    ].join("\n"));
     assert.equal((await service.queueDraftEpisodeSummary(123)).queued, true);
     await new Promise((resolve) => setTimeout(resolve, 30));
     assert.equal(providerCalls, 0);

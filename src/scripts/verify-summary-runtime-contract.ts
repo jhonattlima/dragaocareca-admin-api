@@ -180,7 +180,7 @@ const makeTranscriptFixture = (
     `Episodio ${episodeId} com conversa sobre RPG, games e cultura pop.`,
     "Os convidados citam franquias, nomes proprios e temas descobriveis para busca.",
     "O resumo precisa ficar curto, fiel ao transcript e em pt-BR.",
-  ].join(" ");
+  ].join("\n");
 
 const runSuccessCase = async (): Promise<void> => {
   const episodeId = randomInt(1_000_000_000, 2_000_000_000);
