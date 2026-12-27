@@ -30,3 +30,10 @@
 - Use `Feat-NN-short-kebab-title` for the feature branch and include the same ID/title in local GSD artifacts, commits, and PR title/body.
 - Create this repository's feature branch from the latest protected remote default branch (`main`), not from another feature branch or a stale local branch.
 - Keep each independent repository's changes on its own feature branch and deliver through a PR into that repository's default branch. Merge after required review/checks pass; then delete the feature branch locally and remotely when safe.
+
+## PR review, merge, and deployment authorization
+
+- Before opening each PR created by the agent, finish local verification and run the five local reviewers sequentially: Donatello (Quality), Leonardo (Security), Raphael (Performance), Michelangelo (Maintainability), and Splinter (Test Coverage). Fix any rejection and repeat the panel; open the PR only after all five approve.
+- Once all five approve and the required GitHub checks are green, the agent is authorized to merge without asking for another confirmation.
+- After merge, deploy runtime, API-contract, or production-configuration changes through this repository's release workflow. Track it to completion and verify health/readiness plus applicable smoke checks. Documentation-only changes do not need a deployment.
+- For API-contract changes, verify affected consumers and preserve deployment compatibility/order. If a reviewer or required check fails, do not merge or deploy until it is fixed and validated again.
