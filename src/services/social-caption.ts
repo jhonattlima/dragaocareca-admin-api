@@ -1,6 +1,6 @@
 import type { PublicationMetadata } from "../schemas/episode-publication";
 
-export const MAX_SOCIAL_HASHTAGS = 30;
+export const MAX_SOCIAL_HASHTAGS = 5;
 
 const truncateUtf8 = (value: string, maxBytes: number): string => {
   if (Buffer.byteLength(value, "utf8") <= maxBytes) return value;
