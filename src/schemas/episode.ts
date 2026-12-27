@@ -68,7 +68,7 @@ export const episodeSchema = z.object({
   musicCredits: completeMusicCredits,
   coverCredits: z.array(z.string()).default([]),
   instagramCaptionMentions: z.array(z.string().trim().max(40)).max(50).optional(),
-  instagramHashtags: z.array(z.string().trim().max(100)).max(50).optional(),
+  instagramHashtags: z.array(z.string().trim().max(100)).max(5).optional(),
 });
 
 // A new episode is not publishable until its trailer has been sent to
