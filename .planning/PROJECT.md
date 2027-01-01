@@ -101,6 +101,8 @@ The backend already owns episode media layout, transcript generation, summary dr
 | Treat the live site and `dragaocareca-site-v1` repo as migration references | They define the real public data needs better than a greenfield spec | ✓ Good |
 | Add a repo-native public-catalog verification script | Sandbox networking made localhost validation unreliable | ✓ Good |
 | Use Gemini first with Groq fallback for transcription, and remove local speech-recognition runtimes | Preserve the existing remote-provider flow while avoiding local ASR runtimes on the constrained VPS | ✓ Good |
+| Use Cloudflare Workers AI as the primary full-episode transcription provider with Groq fallback | The DC358 benchmark completed in about 3 minutes and returned timestamped segments; provider/model-bound chunk checkpoints preserve recovery while Groq retains fallback behavior | ✓ Adopted in Feat-36; production activation requires private Cloudflare runtime credentials |
+| Keep timed trailer caption transcription on Groq when episode transcription moves to Cloudflare | The existing trailer caption evidence and synchronization calibration are tied to Groq word timestamps | ✓ Preserved in Feat-36 |
 | Keep summary generation transcript-only and sequential | The 4 GB VPS target requires lightweight, backend-owned processing | ✓ Good |
 | Store suggested summaries as draft artifacts beside the episode files | This preserves operator review/editability before save | ✓ Good |
 | Expose summary drafts through a protected backend read endpoint | Future frontend integration can bind without rederiving workflow logic | ✓ Good |

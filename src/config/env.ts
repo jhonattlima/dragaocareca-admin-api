@@ -297,7 +297,7 @@ export const config = {
   },
   transcription: {
     enabled: (process.env.EPISODE_TRANSCRIPTION_ENABLED ?? "false").toLowerCase() === "true",
-    provider: process.env.EPISODE_TRANSCRIPTION_PROVIDER ?? "groq",
+    provider: process.env.EPISODE_TRANSCRIPTION_PROVIDER ?? "cloudflare",
     language: process.env.EPISODE_TRANSCRIPTION_LANGUAGE ?? "pt",
     timeoutMs: Number(process.env.EPISODE_TRANSCRIPTION_TIMEOUT_MS ?? 7200000),
     pollIntervalMs: Number(process.env.EPISODE_TRANSCRIPTION_POLL_INTERVAL_MS ?? 300000),
@@ -305,6 +305,9 @@ export const config = {
     geminiMaxOutputTokens: Number(process.env.EPISODE_TRANSCRIPTION_GEMINI_MAX_OUTPUT_TOKENS ?? 32768),
     geminiThinkingLevel: process.env.EPISODE_TRANSCRIPTION_GEMINI_THINKING_LEVEL ?? "minimal",
     groqModel: process.env.EPISODE_TRANSCRIPTION_GROQ_MODEL ?? "whisper-large-v3-turbo",
+    cloudflareAccountId: process.env.CLOUDFLARE_ACCOUNT_ID ?? "",
+    cloudflareApiToken: process.env.CLOUDFLARE_API_TOKEN ?? "",
+    cloudflareModel: process.env.EPISODE_TRANSCRIPTION_CLOUDFLARE_MODEL ?? "@cf/openai/whisper-large-v3-turbo",
   },
   summary: {
     enabled: (process.env.EPISODE_SUMMARY_ENABLED ?? "false").toLowerCase() === "true",

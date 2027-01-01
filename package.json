@@ -41,6 +41,7 @@
     "verify:gemini-provider-retry": "npm run build && NODE_ENV=development node dist/scripts/verify-gemini-provider-retry.js",
     "verify:transcript-quality": "npm run build && NODE_ENV=development node dist/scripts/verify-transcript-quality.js",
     "verify:transcription-checkpoints": "npm run build && NODE_ENV=development node dist/scripts/verify-transcription-checkpoints.js",
+    "verify:cloudflare-episode-transcription": "npm run build && NODE_ENV=development node dist/scripts/verify-cloudflare-episode-transcription.js",
     "verify:trailer-worker-transcription": "npm run build && NODE_ENV=development DISABLE_BACKGROUND_WORKERS=true node dist/scripts/verify-trailer-worker-transcription.js",
     "import:episodes": "tsx src/scripts/import-legacy-episodes.ts",
     "spotify:metrics": "npm run build && NODE_ENV=development node dist/scripts/spotify-metrics.js",

@@ -34,6 +34,10 @@ Plan: 19-01 implemented
 Status: Code and non-test build complete; PR/release preparation pending
 Last activity: 2026-12-19 — optional full-episode MP4, safe Save promotion, and feed serialization implemented
 
+## Active Quick Package
+
+Feat-36 (`Feat-36-cloudflare-episode-transcription`) makes Cloudflare Workers AI the primary provider for full-episode transcripts and retains Groq as fallback. API code, config, offline provider/fallback verification, and operational docs are in progress. The calibrated timed-trailer caption path remains on Groq. Local typecheck/build and the full editorial CI group passed on 2027-01-01; production activation still requires a dedicated Cloudflare token in the VPS runtime environment.
+
 ## Accumulated Context
 
 ### Decisions
@@ -159,11 +163,11 @@ Recent decisions affecting current work:
 | artifact | Missing original GSD phase directories/summaries for Phases 6-8 | acknowledged at milestone closeout | 2026-07-23 |
 | verification | Milestone closeout used reconciled code/docs evidence for Phases 6-8 rather than preserved phase-level verification artifacts | acknowledged at milestone closeout | 2026-07-23 |
 | feature | admin-web summary-field prefill | deferred to later frontend milestone | 2026-07-23 |
-| technology | local ASR removal with Gemini and Groq transcription | implemented locally; production deployment pending | 2026-10-04 |
+| technology | local ASR removal with remote transcription | completed locally; production rollout tracked in Feat-36 | 2026-10-04 |
 
 ### TD-001: Deploy remote-only transcription
 
-The application tries Gemini first for episode and trailer speech-to-text, falls back to Groq on error, and leaves the transcript available for manual correction if both fail. Local ASR is not used. Timed trailer karaoke now requests Groq word timestamps and preserves them privately across transcript edits; if a candidate lacks word timing, the worker attempts one Groq timing pass and still falls back safely to waveform-only output if unavailable. WhisperX/Wav2Vec calibration and alignment code is retired. Production has the Groq preview-review evidence bundle installed at `/var/lib/dragaocareca/trailer-caption-evidence.json`, pinned to the exact active image digest; `TRAILER_CAPTION_UNSAFE_TEST_MODE=false`. The owner-approved review is visual/synchronization only, not lexical ground truth. Current serial capacity is certified through 84.924082 seconds; longer/unmeasured trailers fall back to waveform-only. Keep renders serial. The owner's requested post-Save cleanup of unused private candidates is implemented. `TRAILER_CANDIDATE_RETENTION_DAYS` remains unset; age-based cleanup is separate and optional for abandoned candidates.
+Superseded by Feat-36: full-episode speech-to-text uses Cloudflare Workers AI first and falls back to Groq; timed-trailer speech-to-text remains on Groq. If both full-episode providers fail, the transcript remains available for manual correction. Local ASR is not used. Timed trailer karaoke now requests Groq word timestamps and preserves them privately across transcript edits; if a candidate lacks word timing, the worker attempts one Groq timing pass and still falls back safely to waveform-only output if unavailable. WhisperX/Wav2Vec calibration and alignment code is retired. Production has the Groq preview-review evidence bundle installed at `/var/lib/dragaocareca/trailer-caption-evidence.json`, pinned to the exact active image digest; `TRAILER_CAPTION_UNSAFE_TEST_MODE=false`. The owner-approved review is visual/synchronization only, not lexical ground truth. Current serial capacity is certified through 84.924082 seconds; longer/unmeasured trailers fall back to waveform-only. Keep renders serial. The owner's requested post-Save cleanup of unused private candidates is implemented. `TRAILER_CANDIDATE_RETENTION_DAYS` remains unset; age-based cleanup is separate and optional for abandoned candidates.
 
 ## Session Continuity
 
