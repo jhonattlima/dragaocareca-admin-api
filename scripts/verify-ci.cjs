@@ -6,7 +6,7 @@ const { spawnSync } = require("node:child_process");
 const groups = {
   runtime: ["runtime-lifecycle", "runtime-separation", "runtime-queues"],
   catalog: ["public-episodes", "feed-guid-stability", "episode-artifact-downloads", "episode-audio-contract", "episode-audio-tags", "trailer-video-upload-config", "trailer-video-persistence", "trailer-video-artifact", "trailer-video-upload-lifecycle"],
-  editorial: ["summary-runtime-contract", "summary-quality-contract", "transcript-quality", "transcription-checkpoints", "groq-audio-retry", "episode-hashtag-authoring", "trailer-render-profile", "trailer-caption-quality", "trailer-candidate-captions", "trailer-candidate-lifecycle", "trailer-candidate-approval", "trailer-candidate-review", "trailer-candidate-release"],
+  editorial: ["summary-runtime-contract", "summary-quality-contract", "transcript-quality", "transcription-checkpoints", "cloudflare-episode-transcription", "groq-audio-retry", "episode-hashtag-authoring", "trailer-render-profile", "trailer-caption-quality", "trailer-candidate-captions", "trailer-candidate-lifecycle", "trailer-candidate-approval", "trailer-candidate-review", "trailer-candidate-release"],
   publication: ["episode-promotion", "episode-publication-contract", "episode-publication-delivery", "meta-connection", "youtube-trailer-job-lifecycle", "youtube-trailer-publication", "spotify-episode-resolution", "trailer-destination-replacement"],
   guild: ["guild-foundation", "guild-import", "guild-auth", "guild-auth-http", "guild-games", "guild-member-tools", "guild-health", "guild-manual-quests", "guild-events", "guild-tavern", "guild-consolidation", "guild-notifications"],
 };

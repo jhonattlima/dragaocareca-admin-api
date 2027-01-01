@@ -17,8 +17,9 @@
   - Queue/orchestration: `src/services/launch-notification.service.ts`
 
 **Episode AI:**
-- Gemini API - primary episode/trailer transcription and summary drafting.
-- Groq API - automatic episode/trailer transcription fallback after Gemini errors and summary provider; five-minute chunks preserve progress.
+- Cloudflare Workers AI - primary full-episode transcription via `@cf/openai/whisper-large-v3-turbo`; uses server-side `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` credentials and returns timestamped segments.
+- Groq API - fallback for full-episode transcription when Cloudflare fails, and the explicit provider for timed trailer captions; five-minute episode chunks preserve durable progress and quota retry state. Groq also remains a summary provider.
+- Gemini API - summary drafting and optional legacy episode transcription configuration; it is no longer the default full-episode provider.
   - Gemini transcription: temporary Files API upload followed by `gemini-3.6-flash` in `src/services/episode-transcription.service.ts`
   - Summary: structured JSON generation through `gemini-3.6-flash` in `src/services/episode-summary.service.ts`
   - Auth: `GEMINI_API_KEY`, `GROQ_API_KEY`

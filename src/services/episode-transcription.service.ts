@@ -257,11 +257,24 @@ const isDraftStateCurrent = (episodeId: number, version: number): boolean => {
   return Boolean(current && current.version === version);
 };
 
-type TranscriptionProvider = "gemini" | "groq";
+type TranscriptionProvider = "cloudflare" | "gemini" | "groq";
+type CloudflareTranscriptionResponse = {
+  success?: boolean;
+  errors?: Array<{ message?: string }>;
+  result?: {
+    text?: string;
+    segments?: Array<{
+      start?: number;
+      end?: number;
+      text?: string;
+      words?: Array<{ start?: number; end?: number; word?: string }>;
+    }>;
+  };
+};
 
 const getConfiguredTranscriptionProvider = (): TranscriptionProvider => {
   const provider = config.transcription.provider.trim().toLowerCase();
-  return provider === "gemini" || provider === "groq" ? provider : "groq";
+  return provider === "cloudflare" || provider === "gemini" || provider === "groq" ? provider : "cloudflare";
 };
 
 const getTranscriptionConfigurationError = (provider: TranscriptionProvider = getConfiguredTranscriptionProvider()): string | null => {
@@ -281,9 +294,36 @@ const getTranscriptionConfigurationError = (provider: TranscriptionProvider = ge
     return null;
   }
 
+  if (provider === "cloudflare") {
+    if (!config.transcription.cloudflareAccountId.trim()) return "CLOUDFLARE_ACCOUNT_ID is not configured";
+    if (!config.transcription.cloudflareApiToken.trim()) return "CLOUDFLARE_API_TOKEN is not configured";
+    if (!config.transcription.cloudflareModel.trim()) return "EPISODE_TRANSCRIPTION_CLOUDFLARE_MODEL is not configured";
+    return null;
+  }
+
   if (!config.summary.groqApiKey.trim()) return "GROQ_API_KEY is not configured";
   if (!config.transcription.groqModel.trim()) return "EPISODE_TRANSCRIPTION_GROQ_MODEL is not configured";
   return null;
+};
+
+export const resolveReadyTranscriptionProvider = (
+  configuredProvider: TranscriptionProvider,
+  cloudflareReady: boolean,
+  groqReady: boolean,
+): TranscriptionProvider => {
+  if (configuredProvider === "cloudflare" && !cloudflareReady && groqReady) return "groq";
+  return configuredProvider;
+};
+
+const getReadyTranscriptionProvider = (): TranscriptionProvider => {
+  const configuredProvider = getConfiguredTranscriptionProvider();
+  const cloudflareReady = getTranscriptionConfigurationError("cloudflare") === null;
+  const groqReady = getTranscriptionConfigurationError("groq") === null;
+  const readyProvider = resolveReadyTranscriptionProvider(configuredProvider, cloudflareReady, groqReady);
+  if (configuredProvider === "cloudflare" && readyProvider === "groq") {
+    console.warn("[transcription] Cloudflare credentials are unavailable; using configured Groq fallback");
+  }
+  return readyProvider;
 };
 
 const normalizeTranscriptText = (raw: string): string => {
@@ -491,7 +531,7 @@ const getAudioDurationSeconds = async (wavPath: string): Promise<number> => {
 
 const runCloudTranscription = async (
   wavPath: string,
-  provider: TranscriptionProvider,
+  provider: "cloudflare" | "groq",
   timestampOffsetSeconds = 0,
   inlineQuotaRetry = false,
   preserveTimestampPrecision = false,
@@ -552,12 +592,67 @@ const runCloudTranscription = async (
     }
     return body.text ?? "";
   }
+  if (provider === "cloudflare") {
+    const audioBytes = await fs.promises.readFile(wavPath);
+    const model = config.transcription.cloudflareModel.trim();
+    if (!/^@[a-z0-9-]+\/[a-z0-9-]+\/[a-z0-9._-]+$/iu.test(model)) {
+      throw new Error("EPISODE_TRANSCRIPTION_CLOUDFLARE_MODEL is not a valid Cloudflare model ID");
+    }
+    const [namespace, owner, modelName] = model.split("/");
+    const modelPath = `${namespace}/${encodeURIComponent(owner)}/${encodeURIComponent(modelName)}`;
+    const response = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(config.transcription.cloudflareAccountId.trim())}/ai/run/${modelPath}`,
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${config.transcription.cloudflareApiToken.trim()}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          audio: audioBytes.toString("base64"),
+          task: "transcribe",
+          language: config.transcription.language,
+          beam_size: 5,
+          initial_prompt: "Podcast brasileiro Dragão Careca. Nomes próprios recorrentes: Galdrim, Bron, Troah e Tiamat.",
+        }),
+        signal: AbortSignal.timeout(Math.min(config.transcription.timeoutMs, 5 * 60 * 1000)),
+      },
+    );
+    const body = (await response.json().catch(() => ({}))) as CloudflareTranscriptionResponse;
+    const errorMessage = body.errors?.map((error) => error.message).filter(Boolean).join("; ") || "unknown error";
+    if (!response.ok || body.success === false) {
+      throw new Error(`Cloudflare transcription failed (${response.status}): ${errorMessage}`);
+    }
+    const result = body.result;
+    const text = result?.text?.trim() ?? "";
+    if (!text) throw new Error("Cloudflare transcription completed without output");
+    const segments = result?.segments ?? [];
+    if (wordTimings) {
+      wordTimings.push(...segments.flatMap((segment) => (segment.words ?? []).flatMap((word) => {
+        const startSeconds = Number(word.start) + timestampOffsetSeconds;
+        const endSeconds = Number(word.end) + timestampOffsetSeconds;
+        const wordText = word.word?.trim() ?? "";
+        return Number.isFinite(startSeconds) && Number.isFinite(endSeconds) && endSeconds > startSeconds && wordText
+          ? [{ startSeconds, endSeconds, text: wordText }]
+          : [];
+      })));
+    }
+    console.info(`[transcription] provider=cloudflare model=${config.transcription.cloudflareModel} chunk=${path.basename(wavPath)} chars=${text.length}`);
+    if (segments.length) {
+      return formatTranscriptSegments(
+        segments.map((segment) => ({ start: segment.start ?? 0, text: segment.text ?? "" })),
+        timestampOffsetSeconds,
+        preserveTimestampPrecision ? "milliseconds" : "seconds",
+      );
+    }
+    return text;
+  }
   throw new Error(`Unsupported transcription provider: ${provider}`);
 };
 
 export const transcribeAudioWithCloudProvider = async (
   audioPath: string,
-  provider: "groq",
+  provider: "cloudflare" | "groq",
   onProgress?: (progress: number) => void,
   isCurrent: () => boolean = () => true,
   inlineQuotaRetry = false,
@@ -579,7 +674,7 @@ export const transcribeAudioWithCloudProvider = async (
       // Trailer transcripts retain millisecond cue starts; isolate them from
       // episode checkpoints that intentionally keep their human-readable
       // whole-second timestamp format.
-      model: `${config.transcription.groqModel}:${preserveTimestampPrecision ? "trailer-ms-v1" : "episode-sec-v1"}`,
+      model: `${provider === "cloudflare" ? config.transcription.cloudflareModel : config.transcription.groqModel}:${preserveTimestampPrecision ? "trailer-ms-v1" : "episode-sec-v1"}`,
       language: config.transcription.language,
       chunkSeconds: cloudChunkDurationSeconds,
     });
@@ -759,7 +854,7 @@ export const transcribeAudioWithCloudProvider = async (
 const transcribeAudio = async (
   audioPath: string,
   onProgress?: (progress: number) => void,
-  provider: TranscriptionProvider = getConfiguredTranscriptionProvider(),
+  provider: TranscriptionProvider = getReadyTranscriptionProvider(),
   onProvider?: (provider: TranscriptionProvider) => void,
   isCurrent: () => boolean = () => true,
   trace: TranscriptionTraceContext = { kind: "episode" },
@@ -796,6 +891,28 @@ const transcribeAudioExclusive = async (
     }
   }
 
+  if (provider === "cloudflare") {
+    try {
+      return await transcribeAudioWithCloudProvider(audioPath, "cloudflare", onProgress, isCurrent, false, false, undefined, trace);
+    } catch (cloudflareError) {
+      const cloudflareMessage = cloudflareError instanceof Error ? cloudflareError.message : String(cloudflareError);
+      console.warn(`[transcription] provider=cloudflare failed; fallback=groq error=${cloudflareMessage}`);
+      const groqConfigurationError = getTranscriptionConfigurationError("groq");
+      if (groqConfigurationError) {
+        throw new Error(`Cloudflare transcription failed: ${cloudflareMessage}; Groq fallback unavailable: ${groqConfigurationError}`);
+      }
+      onProvider?.("groq");
+      onProgress?.(0);
+      try {
+        return await transcribeAudioWithCloudProvider(audioPath, "groq", onProgress, isCurrent, false, false, undefined, trace);
+      } catch (groqError) {
+        if (groqError instanceof TranscriptionDeferredError) throw groqError;
+        const groqMessage = groqError instanceof Error ? groqError.message : String(groqError);
+        throw new Error(`Cloudflare transcription failed: ${cloudflareMessage}; Groq transcription failed: ${groqMessage}`);
+      }
+    }
+  }
+
   return transcribeAudioWithCloudProvider(audioPath, provider, onProgress, isCurrent, false, false, undefined, trace);
 };
 
@@ -803,7 +920,7 @@ const transcribeAudioExclusive = async (
 export const transcribeTrailerAudioSnapshot = async (
   audioPath: string,
   onProgress?: (progress: number) => void,
-  requestedProvider: TranscriptionProvider = getConfiguredTranscriptionProvider(),
+  requestedProvider: "gemini" | "groq" = "groq",
 ): Promise<{ text: string; provider: TranscriptionProvider; modelId: string; contractVersion: string; segments: TrailerTranscriptionSegment[] }> => {
   const configurationError = getTranscriptionConfigurationError(requestedProvider);
   if (configurationError) throw new Error(configurationError);
@@ -1105,7 +1222,7 @@ const transcribeDraftEpisodeExclusive = async (episodeId: number, version: numbe
   }
 };
 
-const isTranscriptionReady = (): boolean => getTranscriptionConfigurationError() === null;
+const isTranscriptionReady = (): boolean => getTranscriptionConfigurationError(getReadyTranscriptionProvider()) === null;
 
 export const queueEpisodeTranscription = async (
   episodeId: number
@@ -1129,7 +1246,7 @@ export const queueEpisodeTranscription = async (
 
 export const queueDraftEpisodeTranscription = async (
   episodeId: number,
-  provider: TranscriptionProvider = getConfiguredTranscriptionProvider()
+  provider: TranscriptionProvider = getReadyTranscriptionProvider()
 ): Promise<{ queued: boolean; version: number; status: DraftTranscriptionStatus; progress: number | null; error?: string | null }> => {
   const configurationError = getTranscriptionConfigurationError(provider);
   if (configurationError) {

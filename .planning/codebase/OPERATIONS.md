@@ -27,17 +27,20 @@ Speech checkpoint identity now hashes encoded audio packets rather than whole-fi
 
 ## Episode AI configuration
 
-Episode and trailer transcription use Groq Whisper directly. Episode audio is processed in sequential five-minute chunks. Completed text and quota retry deadlines are persisted under `data/generated/transcription-checkpoints` (next to the configured private trailer-candidates root). Keys bind the SHA-256 of the audio, model, language and chunk duration, so a replaced source cannot reuse old text. WAV chunks remain temporary and are removed after each attempt. Keep provider secrets outside version control.
+Full-episode transcription uses Cloudflare Workers AI Whisper Large v3 Turbo first, then falls back to Groq on provider or output failure. Episode audio is processed in sequential five-minute chunks. Completed text and Groq quota retry deadlines are persisted under `data/generated/transcription-checkpoints` (next to the configured private trailer-candidates root). Keys bind the SHA-256 of the audio, provider/model, language and chunk duration, so a replaced source or provider cannot reuse stale text. WAV chunks remain temporary and are removed after each attempt. Configure `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` only in the private runtime environment. Timed trailer captions remain on the calibrated Groq word-timestamp contract.
 
 When Groq returns its hourly audio-seconds quota error with some quota remaining, only the rejected episode chunk is split into bounded subchunks. Successful subparts are checkpointed and reused after the provider cooldown; no adaptive split is attempted when Groq reports exhausted quota or omits the remaining-quota details.
 
 ```bash
 EPISODE_TRANSCRIPTION_ENABLED=true
-EPISODE_TRANSCRIPTION_PROVIDER=groq
+EPISODE_TRANSCRIPTION_PROVIDER=cloudflare
 EPISODE_TRANSCRIPTION_LANGUAGE=pt
 EPISODE_TRANSCRIPTION_TIMEOUT_MS=7200000
 
 GROQ_API_KEY=replace-with-secret
+EPISODE_TRANSCRIPTION_CLOUDFLARE_MODEL=@cf/openai/whisper-large-v3-turbo
+CLOUDFLARE_ACCOUNT_ID=replace-with-account-id
+CLOUDFLARE_API_TOKEN=replace-with-workers-ai-token
 EPISODE_TRANSCRIPTION_GROQ_MODEL=whisper-large-v3-turbo
 
 # Summary and hashtag authoring are separate from speech transcription
@@ -52,7 +55,7 @@ EPISODE_SUMMARY_GEMINI_THINKING_LEVEL=low
 EPISODE_SUMMARY_PROMPT_VERSION=4
 ```
 
-Provider keys and selection are server-side only. Episode and trailer transcription use the configured Gemini/Groq worker path; there is no local Whisper/WhisperX alignment runtime. Trailer timed-caption eligibility uses the current Groq timestamp contract, provenance checks, structurally valid cue intervals, an owner-reviewed visual/synchronization sample set, and capacity evidence for the exact runtime image. The production evidence file is `/var/lib/dragaocareca/trailer-caption-evidence.json`; set `TRAILER_CAPTION_EVIDENCE_PATH` to this path and `TRAILER_CAPTION_RUNTIME_IMAGE_DIGEST` to the active immutable image digest. `TRAILER_CAPTION_UNSAFE_TEST_MODE=false` is the certified production setting. On 2026-12-16, image `sha256:dee06486124530f80bd367300f68b73acb146f5cbd954e017c07c9680cff9577` rendered DC336 serially at 84.924082 s with a 412,459,008-byte cgroup peak, 0 swap and 0 OOM; full H.264/AAC square-output decode passed. The operator can correct recognized words in Admin UI and inspect the staged preview before explicit YouTube upload. Missing or mismatched evidence falls back to waveform-only output; it does not block trailer generation. Keep speech requests sequential and caption renders serial on the 4 GB VPS. HTTP 429 leaves an episode draft `pending`, with its progress, a quota-wait message, and durable `transcriptRetryAt`; the worker polls at most every 30 seconds and respects the retry deadline. The protected transcription status endpoint exposes that timestamp additively. Per-chunk logs record provider latency, chunk duration/depth, and result without transcript text. Restart recovery scans existing pending/processing drafts and continues their checkpoints without blocking HTTP startup. Permanent failures stay `error` for operator correction. Text-only checkpoints are retained for reuse; they contain no WAV/MP3 copies.
+Provider keys and selection are server-side only. Full-episode transcription uses Cloudflare Workers AI first and falls back to Groq; trailer transcription for timed captions remains on the calibrated Groq word-timestamp path. There is no local Whisper/WhisperX alignment runtime. Trailer timed-caption eligibility uses the current Groq timestamp contract, provenance checks, structurally valid cue intervals, an owner-reviewed visual/synchronization sample set, and capacity evidence for the exact runtime image. The production evidence file is `/var/lib/dragaocareca/trailer-caption-evidence.json`; set `TRAILER_CAPTION_EVIDENCE_PATH` to this path and `TRAILER_CAPTION_RUNTIME_IMAGE_DIGEST` to the active immutable image digest. `TRAILER_CAPTION_UNSAFE_TEST_MODE=false` is the certified production setting. On 2026-12-16, image `sha256:dee06486124530f80bd367300f68b73acb146f5cbd954e017c07c9680cff9577` rendered DC336 serially at 84.924082 s with a 412,459,008-byte cgroup peak, 0 swap and 0 OOM; full H.264/AAC square-output decode passed. The operator can correct recognized words in Admin UI and inspect the staged preview before explicit YouTube upload. Missing or mismatched evidence falls back to waveform-only output; it does not block trailer generation. Keep speech requests sequential and caption renders serial on the 4 GB VPS. HTTP 429 leaves an episode draft `pending`, with its progress, a quota-wait message, and durable `transcriptRetryAt`; the worker polls at most every 30 seconds and respects the retry deadline. The protected transcription status endpoint exposes that timestamp additively. Per-chunk logs record provider latency, chunk duration/depth, and result without transcript text. Restart recovery scans existing pending/processing drafts and continues their checkpoints without blocking HTTP startup. Permanent failures stay `error` for operator correction. Text-only checkpoints are retained for reuse; they contain no WAV/MP3 copies.
 
 ## Runtime contract
 

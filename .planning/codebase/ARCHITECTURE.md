@@ -57,7 +57,7 @@
 
 **Episode AI Worker Flow:**
 1. Audio upload queues transcription through `src/services/episode-transcription.service.ts`
-2. Groq Whisper is the default transcription provider. Sequential audio chunks persist text checkpoints and retry deadlines under the private generated root; interrupted episode drafts resume through the worker. Gemini remains available as an explicit legacy setting, but production uses Groq for audio.
+2. Cloudflare Workers AI Whisper Large v3 Turbo is the default full-episode transcription provider; a failed Cloudflare request falls back to Groq Whisper. Sequential five-minute audio chunks persist provider/model-bound text checkpoints under the private generated root, and interrupted episode drafts resume through the worker. Timed trailer caption transcription remains explicitly on Groq under its reviewed word-timestamp contract.
 3. The completed transcript is written to the episode folder as `transcript.txt`
 4. `episode.state.json` records the transcript state and queues the sequential summary job
 5. `EPISODE_SUMMARY_PRIMARY_PROVIDER` selects Gemini first and `EPISODE_SUMMARY_PROVIDER` supplies the fallback/configured provider, writes draft `summary.txt`, and records `aiSummary` state including the actual provider used
