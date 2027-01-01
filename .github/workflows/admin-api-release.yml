@@ -13,6 +13,9 @@ on:
       - 'ops/docker-compose.admin-api.yml'
       - 'ops/ensure-private-network.sh'
       - 'ops/deploy-admin-api-bluegreen.sh'
+      - 'ops/configure-cloudflare-runtime-env.py'
+      - 'ops/deploy-admin-api-candidate.sh'
+      - 'tests/cloudflare-runtime-env.test.mjs'
       - '.github/workflows/admin-api-release.yml'
   workflow_dispatch:
 
@@ -40,7 +43,7 @@ jobs:
       - run: npm run build
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: node scripts/verify-ci.cjs runtime
-      - run: node --test tests/private-network-bootstrap.test.mjs
+      - run: node --test tests/private-network-bootstrap.test.mjs tests/cloudflare-runtime-env.test.mjs
       - run: node scripts/verify-ci.cjs catalog
       - run: node scripts/verify-ci.cjs editorial
       - run: node scripts/verify-ci.cjs publication
@@ -98,6 +101,8 @@ jobs:
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           GHCR_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
@@ -105,24 +110,15 @@ jobs:
           chmod 600 "$RUNNER_TEMP/vps.key"; install -m 600 <(printf '%s\n' "$VPS_KNOWN_HOSTS") "$RUNNER_TEMP/known_hosts"
           ssh_args=(-o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o ConnectTimeout=20 -o ConnectionAttempts=3 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -i "$RUNNER_TEMP/vps.key")
           ssh "${ssh_args[@]}" "$VPS_USER@$VPS_HOST" 'mkdir -p /srv/dragaocareca/admin-api-standalone'
-          scp "${ssh_args[@]}" ops/deploy-admin-api-bluegreen.sh ops/docker-compose.admin-api.yml ops/ensure-private-network.sh "$VPS_USER@$VPS_HOST:/srv/dragaocareca/admin-api-standalone/"
+          scp "${ssh_args[@]}" ops/deploy-admin-api-bluegreen.sh ops/docker-compose.admin-api.yml ops/ensure-private-network.sh ops/configure-cloudflare-runtime-env.py ops/deploy-admin-api-candidate.sh "$VPS_USER@$VPS_HOST:/srv/dragaocareca/admin-api-standalone/"
           {
             printf '%s\n' "$GHCR_TOKEN"
-            cat <<'REMOTE_SCRIPT'
-          set -Eeuo pipefail
-          ROOT=/srv/dragaocareca/admin-api-standalone
-          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER}/dragaocareca-admin-api:${GITHUB_SHA}"
-          echo "$GHCR_TOKEN" | docker login ghcr.io --username github-actions --password-stdin >/dev/null
-          docker pull "$IMAGE" >/dev/null
-          DIGEST="$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")"
-          test -f "$ROOT/ops.env" || { echo "Missing $ROOT/ops.env; create it once with production paths" >&2; exit 1; }
-          grep -q '^ADMIN_API_IMAGE=' "$ROOT/ops.env" || echo 'ADMIN_API_IMAGE=' >> "$ROOT/ops.env"
-          sed -i "s#^ADMIN_API_IMAGE=.*#ADMIN_API_IMAGE=$DIGEST#" "$ROOT/ops.env"
-          chmod +x "$ROOT/deploy-admin-api-bluegreen.sh"
-          ADMIN_API_RUNTIME_DIR="$ROOT" "$ROOT/deploy-admin-api-bluegreen.sh" --candidate
-          docker logout ghcr.io >/dev/null || true
-          REMOTE_SCRIPT
-          } | ssh "${ssh_args[@]}" "$VPS_USER@$VPS_HOST" 'read -r GHCR_TOKEN; export GHCR_TOKEN GITHUB_REPOSITORY_OWNER=jhonattlima GITHUB_SHA=${{ github.sha }}; bash -s'
+            printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | base64 -w 0
+            printf '\n'
+            printf '%s' "$CLOUDFLARE_API_TOKEN" | base64 -w 0
+            printf '\n'
+            printf '%s\n' 'jhonattlima' "$GITHUB_SHA"
+          } | ssh "${ssh_args[@]}" "$VPS_USER@$VPS_HOST" 'bash /srv/dragaocareca/admin-api-standalone/deploy-admin-api-candidate.sh'
 
   smoke-admin-api-candidate:
     name: Smoke test VPS candidate - combined runtime
