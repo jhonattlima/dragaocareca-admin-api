@@ -160,7 +160,7 @@ const manualHashtagLookupSchema = z.object({ tag: z.string().min(1).max(100) }).
 const hashtagSearchService = createYouTubeHashtagSearchService();
 
 const artifactJobRequestSchema = z.object({
-  artifacts: z.array(z.enum(["episode", "trailer", "trailer-video", "transcript", "image", "image-low"])).min(1).optional(),
+  artifacts: z.array(z.enum(["episode", "trailer", "trailer-video", "episode-video", "transcript", "image", "image-low"])).min(1).optional(),
 }).strict().optional();
 
 const youtubeTrailerJobStartSchema = z.object({

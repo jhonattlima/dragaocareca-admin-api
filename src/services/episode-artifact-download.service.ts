@@ -1,18 +1,21 @@
 import fs from "node:fs";
+import path from "node:path";
 import { createHash } from "node:crypto";
 import type { ArtifactSourceEvidence } from "../database/repositories/artifact-job.repository";
-import { getEpisodeMediaFinalPath, type EpisodeMediaKind } from "./episode-media-layout.service";
+import { episodeRepository } from "../database/repositories/episode.repository";
+import { getEpisodeMediaFinalPath, getEpisodeVideoFinalPath, type EpisodeMediaKind } from "./episode-media-layout.service";
 
 const artifactCatalog = [
   { selector: "episode", kind: "audio", fileName: "audio.mp3" },
   { selector: "trailer", kind: "trailer", fileName: "trailer.mp3" },
   { selector: "trailer-video", kind: "trailerVideo", fileName: "trailer.mp4" },
+  { selector: "episode-video", kind: "episodeVideo", fileName: "episode-video.mp4" },
   { selector: "transcript", kind: "transcript", fileName: "transcript.txt" },
   { selector: "image", kind: "cover", fileName: "cover.jpeg" },
   { selector: "image-low", kind: "coverLow", fileName: "cover.webp" },
 ] as const satisfies ReadonlyArray<{
   selector: string;
-  kind: EpisodeMediaKind;
+  kind: EpisodeMediaKind | "episodeVideo";
   fileName: string;
 }>;
 
@@ -73,6 +76,13 @@ const isMissingFinalPathError = (error: unknown): boolean => {
   return code === "ENOENT" || code === "ENOTDIR";
 };
 
+const getArtifactFinalPath = (episodeId: number, artifact: EpisodeArtifactCatalogEntry): string | null => {
+  if (artifact.kind !== "episodeVideo") return getEpisodeMediaFinalPath(episodeId, artifact.kind);
+  const storedFileName = episodeRepository.findByEpisodeId(episodeId)?.episodeVideoFileName?.trim();
+  if (!storedFileName) return null;
+  return getEpisodeVideoFinalPath(episodeId, path.basename(storedFileName));
+};
+
 export const preflightEpisodeArtifactDownloads = async (
   episodeId: number,
   selectedArtifacts: readonly EpisodeArtifactCatalogEntry[]
@@ -81,7 +91,11 @@ export const preflightEpisodeArtifactDownloads = async (
   const missing: EpisodeArtifactSelector[] = [];
 
   for (const artifact of selectedArtifacts) {
-    const finalPath = getEpisodeMediaFinalPath(episodeId, artifact.kind);
+    const finalPath = getArtifactFinalPath(episodeId, artifact);
+    if (!finalPath) {
+      missing.push(artifact.selector);
+      continue;
+    }
 
     try {
       const stat = await fs.promises.lstat(finalPath);
@@ -117,7 +131,11 @@ export const collectEpisodeArtifactSourceEvidence = async (
 ): Promise<EpisodeArtifactSourceEvidence[]> => {
   const evidence: EpisodeArtifactSourceEvidence[] = [];
   for (const artifact of selectedArtifacts) {
-    const finalPath = getEpisodeMediaFinalPath(episodeId, artifact.kind);
+    const finalPath = getArtifactFinalPath(episodeId, artifact);
+    if (!finalPath) {
+      evidence.push({ selector: artifact.selector, missing: true });
+      continue;
+    }
     try {
       const stat = await fs.promises.lstat(finalPath);
       if (!stat.isFile()) {
