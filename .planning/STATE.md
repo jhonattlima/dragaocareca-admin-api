@@ -36,7 +36,7 @@ Last activity: 2026-12-19 — optional full-episode MP4, safe Save promotion, an
 
 ## Active Quick Package
 
-Feat-36 (`Feat-36-cloudflare-episode-transcription`) makes Cloudflare Workers AI the primary provider for full-episode transcripts and retains Groq as fallback. API code, config, offline provider/fallback verification, and operational docs are in progress. The calibrated timed-trailer caption path remains on Groq. Local typecheck/build and the full editorial CI group passed on 2027-01-01; production activation still requires a dedicated Cloudflare token in the VPS runtime environment.
+Feat-36 (`Feat-36-cloudflare-episode-transcription`) is merged and deployed; release run `53197028084` passed CI and blue/green health checks. Feat-37 (`Feat-37-secure-cloudflare-runtime-credentials`) wires GitHub `production` environment secrets into the private API runtime env so Cloudflare can become active without manual VPS access. Groq remains fallback and the calibrated timed-trailer caption path remains on Groq. Production activation is pending the owner adding the two Cloudflare values to the GitHub production environment.
 
 ## Accumulated Context
 
