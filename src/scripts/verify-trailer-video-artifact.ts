@@ -202,7 +202,8 @@ const verifyOpenApiContract = (): void => {
   assert.match(upload.description, /never accepts client paths/i);
   assert.ok(upload.responses["400"] && upload.responses["401"] && upload.responses["404"]);
   assert.deepEqual(episode.properties.trailerVideoSyncStatus.enum, ["unpublished", "manual-sync-required", "synced"]);
-  assert.match(jobs.requestBody.content["application/json"].schema.properties.artifacts.description, /trailer\.mp4/i);
+  assert.match(jobs.requestBody.content["application/json"].schema.properties.artifacts.description, /server-side episode metadata/i);
+  assert.ok(jobs.requestBody.content["application/json"].schema.properties.artifacts.items.enum.includes("episode-video"));
 };
 
 const main = async (): Promise<void> => {

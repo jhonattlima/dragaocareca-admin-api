@@ -155,7 +155,7 @@ const assertRouteSnapshot = (response: MemoryResponse, state: ArtifactStatus["st
 };
 
 const verifySelectorAndValidation = async (): Promise<void> => {
-  assert.deepEqual(parseEpisodeArtifactSelectors("trailer-video,image-low,episode,episode,image").map((entry) => entry.selector), ["episode", "trailer-video", "image", "image-low"]);
+  assert.deepEqual(parseEpisodeArtifactSelectors("trailer-video,episode-video,image-low,episode,episode,image").map((entry) => entry.selector), ["episode", "trailer-video", "episode-video", "image", "image-low"]);
   for (const invalid of ["", "episode,", ",episode", "episode,,trailer", "unknown", ["episode"], "../audio.mp3", "/tmp/audio.mp3", "audio.mp3", 12, null]) {
     assert.throws(() => parseEpisodeArtifactSelectors(invalid), EpisodeArtifactSelectorValidationError);
   }
@@ -178,7 +178,7 @@ const verifySelectorAndValidation = async (): Promise<void> => {
     for (const body of [undefined, {}]) {
       const defaultAll = await invokeRoute("/:episodeId/artifacts/jobs", "post", { episodeId: String(fixtureEpisodeId) }, body);
       assert.equal(defaultAll.statusCode, 202);
-      assert.deepEqual((defaultAll.jsonBody as ArtifactStatus).requested, ["episode", "trailer", "trailer-video", "transcript", "image", "image-low"]);
+      assert.deepEqual((defaultAll.jsonBody as ArtifactStatus).requested, ["episode", "trailer", "trailer-video", "episode-video", "transcript", "image", "image-low"]);
       defaultAllJob = defaultAll.jsonBody as ArtifactStatus;
     }
 
@@ -202,7 +202,7 @@ const verifySelectorAndValidation = async (): Promise<void> => {
     assert.equal(completedDefaultAll?.state, "completed");
     const defaultAllDownload = await invokeRoute("/:episodeId/artifacts/jobs/:jobId/download", "get", { episodeId: String(fixtureEpisodeId), jobId: defaultAllJob.jobId });
     assert.equal(defaultAllDownload.statusCode, 200);
-    assert.equal(defaultAllDownload.getHeader("x-missing-artifacts"), "trailer,trailer-video,image,image-low");
+    assert.equal(defaultAllDownload.getHeader("x-missing-artifacts"), "trailer,trailer-video,episode-video,image,image-low");
     assert.deepEqual(readZipEntryNames(Buffer.concat(defaultAllDownload.chunks)).sort(), [`episode-${fixtureEpisodeId}/audio.mp3`, `episode-${fixtureEpisodeId}/transcript.txt`].sort());
     await resetVerifierFixtures();
   } finally {
@@ -410,6 +410,35 @@ const verifyEvidenceInvalidation = async (): Promise<void> => {
     await fs.promises.writeFile(getEpisodeMediaFinalPath(fixtureEpisodeId, "trailerVideo"), "replaced final trailer video fixture");
     assert.equal((await invokeRoute("/:episodeId/artifacts/jobs/:jobId", "get", { episodeId: String(fixtureEpisodeId), jobId: videoChangedJob.jobId })).statusCode, 404);
     assert.equal((await invokeRoute("/:episodeId/artifacts/jobs/:jobId/download", "get", { episodeId: String(fixtureEpisodeId), jobId: videoChangedJob.jobId })).statusCode, 404);
+
+    await resetVerifierFixtures();
+    const episodeVideoFileName = `episodes/${fixtureEpisodeId}/fixture-full-episode.mp4`;
+    const episodeVideoPath = path.join(path.dirname(getEpisodeMediaFinalPath(fixtureEpisodeId, "audio")), "fixture-full-episode.mp4");
+    await fs.promises.writeFile(episodeVideoPath, "final full-episode video fixture");
+    const fixtureEpisode = episodeRepository.findByEpisodeId(fixtureEpisodeId);
+    assert.ok(fixtureEpisode);
+    episodeRepository.updateMedia(fixtureEpisodeId, { episodeVideoFileName, episodeVideoBytes: Buffer.byteLength("final full-episode video fixture") });
+    await fs.promises.rm(episodeVideoPath, { force: true });
+    await fs.promises.mkdir(episodeVideoPath);
+    assert.equal((await invokeRoute("/:episodeId/artifacts/jobs", "post", { episodeId: String(fixtureEpisodeId) }, { artifacts: ["episode-video"] })).statusCode, 404);
+    await fs.promises.rm(episodeVideoPath, { recursive: true, force: true });
+    await fs.promises.symlink(getEpisodeMediaFinalPath(fixtureEpisodeId, "audio"), episodeVideoPath);
+    assert.equal((await invokeRoute("/:episodeId/artifacts/jobs", "post", { episodeId: String(fixtureEpisodeId) }, { artifacts: ["episode-video"] })).statusCode, 404);
+    await fs.promises.unlink(episodeVideoPath);
+    await fs.promises.writeFile(episodeVideoPath, "final full-episode video fixture");
+    const fullVideoStart = await invokeRoute("/:episodeId/artifacts/jobs", "post", { episodeId: String(fixtureEpisodeId) }, { artifacts: ["episode-video"] });
+    assert.equal(fullVideoStart.statusCode, 202);
+    const fullVideoJob = fullVideoStart.jsonBody as ArtifactStatus;
+    await processNextEpisodeArtifactPreparation({ now: startTime });
+    const fullVideoDownload = await invokeRoute("/:episodeId/artifacts/jobs/:jobId/download", "get", { episodeId: String(fixtureEpisodeId), jobId: fullVideoJob.jobId });
+    assert.equal(fullVideoDownload.statusCode, 200);
+    assert.deepEqual(readZipEntryNames(Buffer.concat(fullVideoDownload.chunks)), [`episode-${fixtureEpisodeId}/episode-video.mp4`]);
+    await fs.promises.writeFile(episodeVideoPath, "replaced full-episode video fixture");
+    assert.equal((await invokeRoute("/:episodeId/artifacts/jobs/:jobId/download", "get", { episodeId: String(fixtureEpisodeId), jobId: fullVideoJob.jobId })).statusCode, 404);
+
+    await resetVerifierFixtures();
+    const unsetVideoStart = await invokeRoute("/:episodeId/artifacts/jobs", "post", { episodeId: String(fixtureEpisodeId) }, { artifacts: ["episode-video"] });
+    assert.equal(unsetVideoStart.statusCode, 404);
   } finally {
     config.auth.bypassInDev = originalBypass;
   }
@@ -444,7 +473,7 @@ const verifyOpenApi = (): void => {
   assert.equal(requestSchema.required, undefined);
   assert.equal(requestSchema.additionalProperties, false);
   assert.equal(requestSchema.properties.artifacts.minItems, 1);
-  assert.deepEqual(requestSchema.properties.artifacts.items.enum, ["episode", "trailer", "trailer-video", "transcript", "image", "image-low"]);
+  assert.deepEqual(requestSchema.properties.artifacts.items.enum, ["episode", "trailer", "trailer-video", "episode-video", "transcript", "image", "image-low"]);
   assert.deepEqual(snapshot.properties.state.enum, ["pending", "processing", "completed", "failed"]);
   assert.equal(snapshot.properties.progress.minimum, 0);
   assert.equal(snapshot.properties.progress.maximum, 100);

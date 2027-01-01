@@ -1,11 +1,11 @@
 ---
 gsd_state_version: "1.0"
 milestone: v1.5
-status: Phase 35 implemented; Phase 36 release gate pending
-stopped_at: Phase 19 code/build complete; PR and production release remain pending
-last_updated: "2026-12-19T13:20:00Z"
-last_activity: 2026-12-19
-last_activity_desc: Implemented optional MP4 staging, Save-time promotion, and RSS alternate enclosure; API build passed
+status: Feat-38 artifact selector implemented; review and release pending
+stopped_at: Feat-38 API implementation verified locally; PR and production release pending
+last_updated: "2027-01-01T19:26:00-03:00"
+last_activity: 2027-01-01
+last_activity_desc: Added saved full-episode video to final artifact ZIP jobs and verified path safety
 state_head: a4a5534bc0e0068681fadf124775681bbb667c79
 milestone_name: Episode Video in RSS
 current_phase: 19
@@ -25,7 +25,7 @@ progress:
 See: .planning/PROJECT.md (updated 2026-08-21)
 
 **Core value:** Serve the public frontend with stable backend-owned data contracts so page rendering no longer depends on legacy PHP responses or client-side reconstruction rules.
-**Current focus:** Feat-28 Phase 19 implements optional full-episode video staging, save-time promotion, and a Podcasting 2.0 alternate enclosure. The existing MP3 remains primary; compatibility research distinguishes tag declarations from direct MP4/HLS playback.
+**Current focus:** Feat-38 adds the saved full-episode MP4 to artifact ZIP downloads using API-owned path resolution. Deploy this API contract before the Admin UI consumer.
 
 ## Current Position
 
